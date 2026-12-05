@@ -3,6 +3,7 @@
 ## Commands
 - Install/run: `composer install`, `cp .env.example .env`, `php artisan key:generate`, `php artisan migrate --seed`, `php artisan storage:link`, `php artisan serve`. Frontend: `npm install`, `npm run dev`, `npm run build`. `composer dev` runs serve + queue listener + pail + Vite together.
 - Tests: `php artisan test`; focused: `php artisan test --filter=SecurityTest`, `php artisan test --testsuite=Feature`. `phpunit.xml` defaults to PostgreSQL `undangan_digital_test` (not SQLite). Create that DB before running tests; override `DB_CONNECTION`/`DB_DATABASE` via env if needed.
+  - **Never run the suite without `.env.testing`.** `DATABASE_URL` in `.env` overrides `DB_DATABASE` from `phpunit.xml`, and `RefreshDatabase` runs `migrate:fresh`. Copy `.env` to `.env.testing` and point its `DATABASE_URL` at the test database (plus `FILESYSTEM_DISK=local`). `tests/TestCase.php` refuses to boot when the connected database name does not contain `test`.
 - Formatting: `vendor/bin/pint` (Laravel Pint, dev dep; no root `pint.json`).
 - Useful ops: `php artisan invitations:expire-previews --prune-days=30`, `php artisan invitations:sync-nickname-slugs` (one-time for existing installs; old slugs 301). `db:seed` is insert-only/safe for reruns only where seeders are written that way — prefer `migrate --seed` for fresh installs.
 

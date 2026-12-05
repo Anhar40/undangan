@@ -139,7 +139,12 @@
                                     <span class="pill pill-light">{{ $role === 'groom' ? 'Putra' : 'Putri' }}</span>
                                 </div>
                                 <div class="upload-row">
-                                    <img id="{{ $role }}-photo" class="thumb portrait" src="{{ $photoUrl($person?->photo) }}" alt="Foto {{ $label }}" style="{{ $person?->photo ? '' : 'display:none' }}">
+                                    <div>
+                                        <img id="{{ $role }}-photo" class="thumb portrait" src="{{ $photoUrl($person?->photo) }}" alt="Foto {{ $label }}" style="{{ $person?->photo ? '' : 'display:none' }}">
+                                        @if ($canEditPhotoPositions)
+                                            <button type="button" class="focal-btn" data-focal-for="{{ $role }}-photo" data-focal-group="{{ $role }}" data-focal-key="" data-focal-label="Posisi foto {{ $label }}">Atur Posisi</button>
+                                        @endif
+                                    </div>
                                     <div class="upload-control">
                                         <label class="file-label">
                                             <span>Foto {{ $label }}</span>
@@ -354,9 +359,17 @@
                                             <input type="file" name="photo_gallery[cover][]" accept="image/jpeg,image/png,image/webp" multiple data-preview-list="photo-cover-preview">
                                         </label>
                                         <div class="thumb-grid" aria-live="polite">
-                                            @foreach ((array) ($photoGalleryStored['cover'] ?? []) as $path)
+                                            @foreach ((array) ($photoGalleryStored['cover'] ?? []) as $pgIndex => $path)
                                                 @if (is_string($path) && $path !== '')
-                                                    <figure><img class="thumb" src="{{ $photoUrl($path) }}" alt="Foto cover tersimpan"><figcaption>Cover</figcaption></figure>
+                                                    <figure>
+                                                        <img class="thumb" src="{{ $photoUrl($path) }}" alt="Foto cover tersimpan">
+                                                        <figcaption>
+                                                            Cover
+                                                            @if ($canEditPhotoPositions)
+                                                                <button type="button" class="focal-btn" data-focal-src="{{ $photoUrl($path) }}" data-focal-group="photo_gallery" data-focal-key="cover" data-focal-label="Posisi foto cover">Atur Posisi</button>
+                                                            @endif
+                                                        </figcaption>
+                                                    </figure>
                                                 @endif
                                             @endforeach
                                         </div>
@@ -369,9 +382,17 @@
                                             <input type="file" name="photo_gallery[footer][]" accept="image/jpeg,image/png,image/webp" multiple data-preview-list="photo-footer-preview">
                                         </label>
                                         <div class="thumb-grid" aria-live="polite">
-                                            @foreach ((array) ($photoGalleryStored['footer'] ?? []) as $path)
+                                            @foreach ((array) ($photoGalleryStored['footer'] ?? []) as $pgIndex => $path)
                                                 @if (is_string($path) && $path !== '')
-                                                    <figure><img class="thumb" src="{{ $photoUrl($path) }}" alt="Foto footer tersimpan"><figcaption>Footer</figcaption></figure>
+                                                    <figure>
+                                                        <img class="thumb" src="{{ $photoUrl($path) }}" alt="Foto footer tersimpan">
+                                                        <figcaption>
+                                                            Footer
+                                                            @if ($canEditPhotoPositions)
+                                                                <button type="button" class="focal-btn" data-focal-src="{{ $photoUrl($path) }}" data-focal-group="photo_gallery" data-focal-key="footer" data-focal-label="Posisi foto footer">Atur Posisi</button>
+                                                            @endif
+                                                        </figcaption>
+                                                    </figure>
                                                 @endif
                                             @endforeach
                                         </div>
@@ -423,6 +444,9 @@
                                             <figure>
                                                 <img class="thumb" src="{{ $photoUrl($path) }}" alt="Foto pendukung tersimpan {{ $index + 1 }}">
                                                 <figcaption>
+                                                    @if ($canEditPhotoPositions)
+                                                        <button type="button" class="focal-btn" data-focal-src="{{ $photoUrl($path) }}" data-focal-group="supporting" data-focal-key="{{ $index }}" data-focal-label="Posisi foto pendukung {{ $index + 1 }}">Atur Posisi</button>
+                                                    @endif
                                                     <label class="muted small">
                                                         <input type="checkbox" name="supporting_photos_remove[{{ $index }}]" value="1" @checked(old('supporting_photos_remove.' . $index))>
                                                         Hapus
@@ -1437,6 +1461,188 @@
 })();
 </script>
 
+@if ($canEditPhotoPositions)
+@php($photoPositions = is_array($invitation->setting?->custom_settings['photo_positions'] ?? null) ? $invitation->setting->custom_settings['photo_positions'] : [])
+<div id="focal-modal" class="focal-modal" hidden>
+    <div class="focal-modal-backdrop" data-focal-close></div>
+    <div class="focal-modal-card" role="dialog" aria-modal="true" aria-label="Atur Posisi Foto">
+        <div class="focal-modal-head">
+            <div>
+                <strong id="focal-modal-title">Atur Posisi Foto</strong>
+                <p class="muted small" id="focal-modal-sub">Klik atau geser titik fokus pada foto.</p>
+            </div>
+            <button type="button" class="btn btn-light" data-focal-close>Tutup</button>
+        </div>
+        <div class="focal-stage-wrap">
+            <div id="focal-stage" class="focal-stage">
+                <img id="focal-image" src="" alt="Preview posisi foto">
+                <div id="focal-point" class="focal-point" aria-hidden="true"></div>
+            </div>
+        </div>
+        <div class="focal-modal-actions">
+            <span class="muted small" id="focal-coords">Fokus: 50%, 50%</span>
+            <div class="focal-modal-buttons">
+                <button type="button" class="btn btn-light" id="focal-reset">Reset Tengah</button>
+                <button type="button" class="btn btn-primary" id="focal-save">Simpan Posisi</button>
+            </div>
+        </div>
+    </div>
+</div>
+<script>
+(function () {
+    const form = document.getElementById('invitation-editor-form');
+    if (!form) return;
+    const canEdit = @json((bool) $canEditPhotoPositions);
+    if (!canEdit) return;
+    const initialPositions = @json($photoPositions);
+    const modal = document.getElementById('focal-modal');
+    const stage = document.getElementById('focal-stage');
+    const img = document.getElementById('focal-image');
+    const point = document.getElementById('focal-point');
+    const coords = document.getElementById('focal-coords');
+    const title = document.getElementById('focal-modal-title');
+    const sub = document.getElementById('focal-modal-sub');
+    let current = null;
+    let pos = { x: 50, y: 50 };
+    let dragging = false;
+
+    function clamp(v) { return Math.max(0, Math.min(100, Math.round(v * 100) / 100)); }
+    function isDefault(p) { return Math.abs(p.x - 50) < 0.01 && Math.abs(p.y - 50) < 0.01; }
+    function keyFor(group, key) { return group + ':' + (key ?? ''); }
+    function getPos(group, key) {
+        const g = initialPositions[group];
+        if (!g) return { x: 50, y: 50 };
+        const p = (key === null || key === undefined) ? g : g[String(key)];
+        if (!p || typeof p.x !== 'number' || typeof p.y !== 'number') return { x: 50, y: 50 };
+        return { x: clamp(p.x), y: clamp(p.y) };
+    }
+    function setPos(group, key, p) {
+        if (!initialPositions[group] || typeof initialPositions[group] !== 'object' || Array.isArray(initialPositions[group]) && (group === 'cover' || group === 'groom' || group === 'bride' || group === 'share')) {
+            if (key === null || key === undefined) initialPositions[group] = {};
+        }
+        if (key === null || key === undefined) {
+            if (isDefault(p)) { delete initialPositions[group]; }
+            else { initialPositions[group] = { x: p.x, y: p.y }; }
+        } else {
+            if (!initialPositions[group] || typeof initialPositions[group] !== 'object') initialPositions[group] = {};
+            if (isDefault(p)) { delete initialPositions[group][String(key)]; if (Object.keys(initialPositions[group]).length === 0) delete initialPositions[group]; }
+            else { initialPositions[group][String(key)] = { x: p.x, y: p.y }; }
+        }
+        syncHidden();
+        updateButtons();
+    }
+    function syncHidden() {
+        form.querySelectorAll('input[data-focal-hidden="1"]').forEach(el => el.remove());
+        Object.entries(initialPositions).forEach(([group, val]) => {
+            if (!val || typeof val !== 'object') return;
+            if (typeof val.x === 'number' && typeof val.y === 'number') {
+                addHidden(`photo_positions[${group}][x]`, val.x);
+                addHidden(`photo_positions[${group}][y]`, val.y);
+                return;
+            }
+            Object.entries(val).forEach(([k, p]) => {
+                if (!p || typeof p.x !== 'number') return;
+                addHidden(`photo_positions[${group}][${k}][x]`, p.x);
+                addHidden(`photo_positions[${group}][${k}][y]`, p.y);
+            });
+        });
+        // Ensure empty object is sent when admin cleared all positions so server can persist clearing.
+        if (Object.keys(initialPositions).length === 0) {
+            addHidden('photo_positions[_empty]', '1');
+        }
+    }
+    function addHidden(name, value) {
+        const i = document.createElement('input');
+        i.type = 'hidden'; i.name = name; i.value = String(value); i.dataset.focalHidden = '1';
+        form.appendChild(i);
+    }
+    function renderPoint() {
+        point.style.left = pos.x + '%';
+        point.style.top = pos.y + '%';
+        coords.textContent = 'Fokus: ' + pos.x.toFixed(0) + '% , ' + pos.y.toFixed(0) + '%';
+    }
+    function setFromEvent(e) {
+        const r = img.getBoundingClientRect();
+        if (!r.width || !r.height) return;
+        const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+        const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+        pos = { x: clamp(((clientX - r.left) / r.width) * 100), y: clamp(((clientY - r.top) / r.height) * 100) };
+        renderPoint();
+    }
+    function openModal(target) {
+        current = target;
+        pos = getPos(target.group, target.key);
+        title.textContent = target.label || 'Atur Posisi Foto';
+        sub.textContent = 'Klik atau geser titik fokus. Posisi ini menentukan bagian foto yang tetap terlihat saat dipotong.';
+        img.src = target.src;
+        img.onload = renderPoint;
+        renderPoint();
+        modal.hidden = false;
+        document.body.style.overflow = 'hidden';
+    }
+    function closeModal() { modal.hidden = true; document.body.style.overflow = ''; current = null; dragging = false; }
+    modal.querySelectorAll('[data-focal-close]').forEach(el => el.addEventListener('click', closeModal));
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && !modal.hidden) closeModal(); });
+    stage.addEventListener('mousedown', e => { dragging = true; setFromEvent(e); });
+    stage.addEventListener('mousemove', e => { if (dragging) setFromEvent(e); });
+    window.addEventListener('mouseup', () => { dragging = false; });
+    stage.addEventListener('touchstart', e => { dragging = true; setFromEvent(e); }, {passive:true});
+    stage.addEventListener('touchmove', e => { if (dragging) { e.preventDefault(); setFromEvent(e); } }, {passive:false});
+    stage.addEventListener('touchend', () => { dragging = false; });
+    document.getElementById('focal-reset').addEventListener('click', () => { pos = {x:50,y:50}; renderPoint(); });
+    document.getElementById('focal-save').addEventListener('click', () => { if (current) setPos(current.group, current.key, pos); closeModal(); });
+
+    function updateButtons() {
+        document.querySelectorAll('[data-focal-group]').forEach(btn => {
+            const g = btn.dataset.focalGroup;
+            const k = btn.dataset.focalKey || null;
+            const p = getPos(g, k);
+            const active = !isDefault(p);
+            btn.classList.toggle('is-active', active);
+            btn.textContent = active ? 'Posisi: ' + p.x.toFixed(0) + '%,' + p.y.toFixed(0) + '%' : 'Atur Posisi';
+        });
+    }
+
+    function bindButtons(root) {
+        (root || document).querySelectorAll('[data-focal-group]').forEach(btn => {
+            if (btn.dataset.focalBound) return;
+            btn.dataset.focalBound = '1';
+            btn.addEventListener('click', () => {
+                const src = btn.dataset.focalSrc || '';
+                if (!src) return;
+                const group = btn.dataset.focalGroup;
+                const rawKey = btn.dataset.focalKey;
+                const isSingle = ['cover','groom','bride','share'].includes(group);
+                const key = (rawKey === '' || rawKey === undefined) ? (isSingle ? null : null) : rawKey;
+                if (!isSingle && (rawKey === '' || rawKey === undefined)) return;
+                openModal({ group, key: isSingle ? null : rawKey, src, label: btn.dataset.focalLabel || 'Atur Posisi Foto' });
+            });
+        });
+    }
+
+    // Keep focal-src in sync with image src changes (file preview)
+    function syncFocalSrc(root) {
+        (root || document).querySelectorAll('[data-focal-for]').forEach(btn => {
+            const imgEl = document.getElementById(btn.dataset.focalFor);
+            if (imgEl) {
+                const src = imgEl.getAttribute('src') || '';
+                btn.dataset.focalSrc = src;
+                btn.style.display = src ? '' : 'none';
+            }
+        });
+    }
+
+    const observer = new MutationObserver(() => { syncFocalSrc(); bindButtons(); updateButtons(); });
+    observer.observe(form, { subtree: true, attributes: true, attributeFilter: ['src', 'style'] });
+    form.addEventListener('submit', function () { syncHidden(); }, { capture: true });
+    syncFocalSrc(); bindButtons(); updateButtons(); syncHidden();
+
+    // Expose for dynamic rows
+    window.__focalSync = function() { syncFocalSrc(); bindButtons(); updateButtons(); };
+})();
+</script>
+@endif
+
 <style>
     main:has(.editor-shell) { max-width: 1320px; padding-bottom: 28px; }
     .editor-shell { width: min(100% - 32px, 1280px); margin-inline: auto; padding-top: 24px; }
@@ -1590,5 +1796,25 @@
         .bank-select-menu { max-height: min(52vh, 320px); }
         .bank-option { min-height: 44px; }
     }
+
+    .focal-btn { margin-top: 6px; display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border: 1px solid var(--line-strong); border-radius: 8px; background: #fff; color: var(--ink); font: inherit; font-size: .68rem; font-weight: 600; cursor: pointer; }
+    .focal-btn:hover { border-color: var(--accent, #b5935a); color: var(--accent, #b5935a); }
+    .focal-btn.is-active { background: var(--paper-warm); border-color: var(--accent, #b5935a); color: var(--accent, #b5935a); }
+    .focal-modal { position: fixed; inset: 0; z-index: 10000; display: grid; place-items: center; padding: 16px; }
+    .focal-modal[hidden] { display: none !important; }
+    .focal-modal-backdrop { position: absolute; inset: 0; background: rgba(30,20,10,.55); }
+    .focal-modal-card { position: relative; width: min(760px, 100%); max-height: calc(100vh - 32px); overflow: auto; background: #fff; border-radius: 16px; box-shadow: 0 20px 60px rgba(0,0,0,.25); padding: 18px; }
+    .focal-modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+    .focal-modal-head p { margin: 4px 0 0; }
+    .focal-stage-wrap { background: #f3efe8; border-radius: 12px; padding: 12px; }
+    .focal-stage { position: relative; width: fit-content; max-width: 100%; margin: 0 auto; cursor: crosshair; user-select: none; touch-action: none; }
+    .focal-stage img { display: block; max-width: 100%; max-height: min(62vh, 560px); width: auto; height: auto; border-radius: 8px; }
+    .focal-point { position: absolute; width: 28px; height: 28px; margin-left: -14px; margin-top: -14px; border: 3px solid #fff; border-radius: 50%; box-shadow: 0 0 0 2px #b5935a, 0 2px 8px rgba(0,0,0,.35); pointer-events: none; }
+    .focal-point::before, .focal-point::after { content: ''; position: absolute; background: #fff; box-shadow: 0 0 0 1px #b5935a; }
+    .focal-point::before { left: 50%; top: -8px; width: 2px; height: 40px; margin-left: -1px; }
+    .focal-point::after { top: 50%; left: -8px; height: 2px; width: 40px; margin-top: -1px; }
+    .focal-modal-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; flex-wrap: wrap; }
+    .focal-modal-buttons { display: flex; gap: 8px; flex-wrap: wrap; }
+    @media (max-width: 720px) { .focal-modal-card { padding: 14px; } .focal-modal-actions { flex-direction: column; align-items: stretch; } .focal-modal-buttons .btn { flex: 1; } }
 </style>
 @endsection

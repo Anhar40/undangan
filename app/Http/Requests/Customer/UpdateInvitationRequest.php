@@ -47,7 +47,7 @@ class UpdateInvitationRequest extends FormRequest
         // the service treats presence as "replace this collection" and would
         // otherwise delete data owned by another section.
         foreach (self::COLLECTIONS as $key) {
-            if ($this->has($key . '_present') && ! $this->exists($key)) {
+            if ($this->has($key.'_present') && ! $this->exists($key)) {
                 $this->merge([$key => []]);
             }
         }
@@ -181,8 +181,8 @@ class UpdateInvitationRequest extends FormRequest
                     continue;
                 }
 
-                $currentUpload = $this->file('gallery_images.' . $index);
-                $isRemoved = filter_var($this->input('gallery_remove_image.' . $index, false), FILTER_VALIDATE_BOOLEAN);
+                $currentUpload = $this->file('gallery_images.'.$index);
+                $isRemoved = filter_var($this->input('gallery_remove_image.'.$index, false), FILTER_VALIDATE_BOOLEAN);
                 $hasImage = $currentUpload instanceof UploadedFile
                     || (! $isRemoved && $invitation->galleries()->whereKey($row['id'] ?? null)->exists());
 
@@ -256,7 +256,7 @@ class UpdateInvitationRequest extends FormRequest
             'image',
             'mimes:jpg,jpeg,png,webp',
             // Accept large originals; client-side compression + server-side optimize() handle size.
-            'max:' . max((int) config('invitation.upload.max_kb', 5120), 30720),
+            'max:'.max((int) config('invitation.upload.max_kb', 5120), 30720),
             'dimensions:max_width=16000,max_height=16000',
         ];
 
@@ -268,9 +268,9 @@ class UpdateInvitationRequest extends FormRequest
             $backgroundRules['background_remove'] = ['sometimes', 'array'];
 
             foreach (array_keys((array) ($invitation->templateConfig()['backgrounds'] ?? [])) as $slot) {
-                $backgroundRules['backgrounds.' . $slot] = ['sometimes', 'array', 'max:5'];
-                $backgroundRules['backgrounds.' . $slot . '.*'] = $image;
-                $backgroundRules['background_remove.' . $slot] = ['nullable', 'boolean'];
+                $backgroundRules['backgrounds.'.$slot] = ['sometimes', 'array', 'max:5'];
+                $backgroundRules['backgrounds.'.$slot.'.*'] = $image;
+                $backgroundRules['background_remove.'.$slot] = ['nullable', 'boolean'];
             }
         }
 
@@ -305,17 +305,17 @@ class UpdateInvitationRequest extends FormRequest
 
             'photo_gallery_present' => ['nullable', 'boolean'],
             'photo_gallery' => ['sometimes', 'array'],
-            'photo_gallery.cover' => ['sometimes', 'array', 'max:' . (int) config('invitation.upload.max_cover_footer_photos', 2)],
+            'photo_gallery.cover' => ['sometimes', 'array', 'max:'.(int) config('invitation.upload.max_cover_footer_photos', 2)],
             'photo_gallery.cover.*' => $image,
-            'photo_gallery.footer' => ['sometimes', 'array', 'max:' . (int) config('invitation.upload.max_cover_footer_photos', 2)],
+            'photo_gallery.footer' => ['sometimes', 'array', 'max:'.(int) config('invitation.upload.max_cover_footer_photos', 2)],
             'photo_gallery.footer.*' => $image,
 
-            'supporting_photos_new' => ['sometimes', 'array', 'max:' . self::MAX_SUPPORTING_PHOTOS],
+            'supporting_photos_new' => ['sometimes', 'array', 'max:'.self::MAX_SUPPORTING_PHOTOS],
             'supporting_photos_new.*' => $image,
-            'supporting_photos_remove' => ['sometimes', 'array', 'max:' . self::MAX_SUPPORTING_PHOTOS],
+            'supporting_photos_remove' => ['sometimes', 'array', 'max:'.self::MAX_SUPPORTING_PHOTOS],
             'supporting_photos_remove.*' => ['nullable', 'boolean'],
 
-            'events' => ['sometimes', 'array', 'max:' . $maxEvents],
+            'events' => ['sometimes', 'array', 'max:'.$maxEvents],
             'events.*.id' => ['nullable', 'integer'],
             'events.*.event_type' => ['required', Rule::enum(EventType::class)],
             'events.*.title' => ['nullable', 'string', 'max:120'],
@@ -347,16 +347,16 @@ class UpdateInvitationRequest extends FormRequest
             'families.*.name' => ['nullable', 'string', 'max:120'],
             'families.*.sort_order' => ['nullable', 'integer', 'min:0', 'max:1000'],
 
-            'gallery_items' => ['sometimes', 'array', 'max:' . self::MAX_GALLERY_PHOTOS],
+            'gallery_items' => ['sometimes', 'array', 'max:'.self::MAX_GALLERY_PHOTOS],
             'gallery_items.*.id' => ['nullable', 'integer'],
             'gallery_items.*.caption' => ['nullable', 'string', 'max:150'],
             'gallery_items.*.is_cover' => ['nullable', 'boolean'],
             'gallery_items.*.sort_order' => ['nullable', 'integer', 'min:0', 'max:1000'],
-            'gallery_images' => ['sometimes', 'array', 'max:' . self::MAX_GALLERY_PHOTOS],
+            'gallery_images' => ['sometimes', 'array', 'max:'.self::MAX_GALLERY_PHOTOS],
             'gallery_images.*' => $image,
-            'gallery_new' => ['sometimes', 'array', 'max:' . self::MAX_GALLERY_PHOTOS],
+            'gallery_new' => ['sometimes', 'array', 'max:'.self::MAX_GALLERY_PHOTOS],
             'gallery_new.*' => $image,
-            'gallery_remove_image' => ['sometimes', 'array', 'max:' . self::MAX_GALLERY_PHOTOS],
+            'gallery_remove_image' => ['sometimes', 'array', 'max:'.self::MAX_GALLERY_PHOTOS],
             'gallery_remove_image.*' => ['nullable', 'boolean'],
 
             'gift_accounts' => ['sometimes', 'array', 'max:10'],
@@ -438,7 +438,9 @@ class UpdateInvitationRequest extends FormRequest
             'settings.share_description' => ['nullable', 'string', 'max:300'],
             'settings.share_message' => ['nullable', 'string', 'max:2000'],
             'settings.timezone' => ['nullable', 'timezone'],
-            'settings.gallery_limit' => ['nullable', 'integer', 'min:0', 'max:' . self::MAX_GALLERY_PHOTOS],
+            'settings.gallery_limit' => ['nullable', 'integer', 'min:0', 'max:'.self::MAX_GALLERY_PHOTOS],
+
+            'photo_positions' => ['sometimes', 'array'],
         ], $backgroundRules);
     }
 
@@ -517,9 +519,9 @@ class UpdateInvitationRequest extends FormRequest
         }
 
         if (str_starts_with($value, '//')) {
-            return 'https:' . $value;
+            return 'https:'.$value;
         }
 
-        return 'https://' . $value;
+        return 'https://'.$value;
     }
 }

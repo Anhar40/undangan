@@ -502,7 +502,7 @@ class InvitationEditorService
      * @param  array<int, string>  $stored
      * @param  array<int, string|null>  $obsolete
      */
-    private function saveSupportingPhotos(Invitation $invitation, array $data, array &$stored, array &$obsolete): void
+    private function saveSupportingPhotos(Invitation $invitation, array &$data, array &$stored, array &$obsolete): void
     {
         $settings = InvitationSetting::firstOrNew(['invitation_id' => $invitation->id]);
         $custom = is_array($settings->custom_settings) ? $settings->custom_settings : [];
@@ -540,6 +540,52 @@ class InvitationEditorService
         }
 
         $custom['supporting_photos'] = array_values($kept);
+
+        // Remap supporting photo focal positions when items are removed/reordered.
+        $oldPositions = is_array(data_get($custom, 'photo_positions.supporting')) ? data_get($custom, 'photo_positions.supporting') : [];
+        $newPositions = [];
+        $newIndex = 0;
+        foreach ($current as $oldIndex => $path) {
+            if (filter_var($removals[$oldIndex] ?? false, FILTER_VALIDATE_BOOLEAN)) {
+                continue;
+            }
+            $pos = $oldPositions[(string) $oldIndex] ?? $oldPositions[$oldIndex] ?? null;
+            if (is_array($pos) && isset($pos['x'], $pos['y'])) {
+                $newPositions[(string) $newIndex] = $pos;
+            }
+            $newIndex++;
+        }
+        if ($newPositions !== []) {
+            data_set($custom, 'photo_positions.supporting', $newPositions);
+        } elseif (is_array($custom['photo_positions'] ?? null)) {
+            unset($custom['photo_positions']['supporting']);
+            if ($custom['photo_positions'] === []) {
+                unset($custom['photo_positions']);
+            }
+        }
+
+        // Also remap request payload so saveSettings doesn't overwrite remap.
+        if (array_key_exists('photo_positions', $data) && is_array($data['photo_positions'])) {
+            $reqPos = is_array($data['photo_positions']['supporting'] ?? null) ? $data['photo_positions']['supporting'] : [];
+            $reqNew = [];
+            $newIndex = 0;
+            foreach ($current as $oldIndex => $path) {
+                if (filter_var($removals[$oldIndex] ?? false, FILTER_VALIDATE_BOOLEAN)) {
+                    continue;
+                }
+                $pos = $reqPos[(string) $oldIndex] ?? $reqPos[$oldIndex] ?? null;
+                if (is_array($pos) && isset($pos['x'], $pos['y'])) {
+                    $reqNew[(string) $newIndex] = $pos;
+                }
+                $newIndex++;
+            }
+            if ($reqNew !== []) {
+                $data['photo_positions']['supporting'] = $reqNew;
+            } else {
+                unset($data['photo_positions']['supporting']);
+            }
+        }
+
         $settings->update(['custom_settings' => $custom]);
     }
 
@@ -821,6 +867,93 @@ class InvitationEditorService
             }
         }
 
+        if (array_key_exists('photo_positions', $data)) {
+            $custom['photo_positions'] = $this->sanitizePhotoPositions($data['photo_positions']);
+        }
+
+        // Remove orphan focal positions for deleted/replaced photos.
+        if (is_array($custom['photo_positions'] ?? null)) {
+            $positions = $custom['photo_positions'];
+
+            $storyIds = $invitation->stories()->pluck('id')->map(fn ($id) => (string) $id)->all();
+            $galleryIds = $invitation->galleries()->pluck('id')->map(fn ($id) => (string) $id)->all();
+            foreach (['stories' => $storyIds, 'galleries' => $galleryIds] as $group => $ids) {
+                if (! is_array($positions[$group] ?? null)) {
+                    continue;
+                }
+                $positions[$group] = array_intersect_key($positions[$group], array_flip($ids));
+                if ($positions[$group] === []) {
+                    unset($positions[$group]);
+                }
+            }
+
+            $pg = is_array($custom['photo_gallery'] ?? null) ? $custom['photo_gallery'] : [];
+            if (is_array($positions['photo_gallery'] ?? null)) {
+                foreach (['cover', 'footer'] as $slot) {
+                    $has = ! empty(array_filter((array) ($pg[$slot] ?? []), fn ($p) => is_string($p) && $p !== ''));
+                    if (! $has) {
+                        unset($positions['photo_gallery'][$slot]);
+                    }
+                }
+                if ($positions['photo_gallery'] === []) {
+                    unset($positions['photo_gallery']);
+                }
+            }
+
+            $supporting = array_values(array_filter((array) ($custom['supporting_photos'] ?? []), fn ($p) => is_string($p) && $p !== ''));
+            if (is_array($positions['supporting'] ?? null)) {
+                $clean = [];
+                foreach ($positions['supporting'] as $k => $pos) {
+                    $idx = (int) $k;
+                    if ($idx >= 0 && $idx < count($supporting)) {
+                        $clean[(string) $idx] = $pos;
+                    }
+                }
+                if ($clean !== []) {
+                    $positions['supporting'] = $clean;
+                } else {
+                    unset($positions['supporting']);
+                }
+            }
+
+            if (is_array($positions['backgrounds'] ?? null)) {
+                $bg = is_array($custom['backgrounds'] ?? null) ? $custom['backgrounds'] : [];
+                foreach (array_keys($positions['backgrounds']) as $slot) {
+                    $hasBg = ! empty(array_filter((array) ($bg[$slot] ?? []), fn ($p) => is_string($p) && $p !== ''));
+                    $hasCoverFallback = $slot === 'cover' && ! empty(array_filter((array) ($pg['cover'] ?? []), fn ($p) => is_string($p) && $p !== ''));
+                    $hasClosingFallback = $slot === 'closing' && ! empty(array_filter((array) ($pg['footer'] ?? []), fn ($p) => is_string($p) && $p !== ''));
+                    if (! $hasBg && ! $hasCoverFallback && ! $hasClosingFallback) {
+                        unset($positions['backgrounds'][$slot]);
+                    }
+                }
+                if ($positions['backgrounds'] === []) {
+                    unset($positions['backgrounds']);
+                }
+            }
+
+            $invitation->loadMissing(['groom', 'bride']);
+            foreach (['cover', 'groom', 'bride', 'share'] as $single) {
+                if ($single === 'cover') {
+                    $has = ! empty(array_filter((array) ($pg['cover'] ?? []), fn ($p) => is_string($p) && $p !== ''))
+                        || ! empty(array_filter((array) (($custom['backgrounds'] ?? [])['cover'] ?? []), fn ($p) => is_string($p) && $p !== ''));
+                    if (! $has) {
+                        unset($positions['cover']);
+                    }
+                }
+                if ($single === 'groom' && ! $invitation->groom?->photo) {
+                    unset($positions['groom']);
+                }
+                if ($single === 'bride' && ! $invitation->bride?->photo) {
+                    unset($positions['bride']);
+                }
+                if ($single === 'share' && empty($custom['share_image'])) {
+                    unset($positions['share']);
+                }
+            }
+
+            $custom['photo_positions'] = $positions !== [] ? $positions : [];
+        }
+
         $settings->fill(array_merge([
             'invitation_id' => $invitation->id,
             'whatsapp_number' => $whatsappNumber,
@@ -1095,6 +1228,7 @@ class InvitationEditorService
             $resized = @imagecreatetruecolor($newWidth, $newHeight);
             if ($resized === false) {
                 imagedestroy($original);
+
                 return $file;
             }
 
@@ -1118,6 +1252,7 @@ class InvitationEditorService
             if ($temporary === false) {
                 imagedestroy($original);
                 imagedestroy($resized);
+
                 return $file;
             }
 
@@ -1148,6 +1283,7 @@ class InvitationEditorService
 
             if (! $ok || ! is_file($temporary) || filesize($temporary) === 0) {
                 @unlink($temporary);
+
                 return $file;
             }
 
@@ -1156,6 +1292,7 @@ class InvitationEditorService
             $originalSize = $file->getSize();
             if (! $needsResize && $originalSize !== false && $optimizedSize !== false && $optimizedSize >= $originalSize) {
                 @unlink($temporary);
+
                 return $file;
             }
 
@@ -1168,13 +1305,158 @@ class InvitationEditorService
                 null,
                 true,
             );
-        } catch (\Throwable) {
+        } catch (Throwable) {
             return $file;
         } finally {
             if (is_string($prevLimit) && $prevLimit !== '') {
                 @ini_set('memory_limit', $prevLimit);
             }
         }
+    }
+
+    /**
+     * @param  array<string, mixed>  $positions
+     */
+    public function savePhotoPositions(Invitation $invitation, array $positions): void
+    {
+        $settings = InvitationSetting::firstOrNew(['invitation_id' => $invitation->id]);
+        $custom = is_array($settings->custom_settings) ? $settings->custom_settings : [];
+        $custom['photo_positions'] = $this->sanitizePhotoPositions($positions);
+
+        $positions = is_array($custom['photo_positions']) ? $custom['photo_positions'] : [];
+        $storyIds = $invitation->stories()->pluck('id')->map(fn ($id) => (string) $id)->all();
+        $galleryIds = $invitation->galleries()->pluck('id')->map(fn ($id) => (string) $id)->all();
+        foreach (['stories' => $storyIds, 'galleries' => $galleryIds] as $group => $ids) {
+            if (! is_array($positions[$group] ?? null)) {
+                continue;
+            }
+            $positions[$group] = array_intersect_key($positions[$group], array_flip($ids));
+            if ($positions[$group] === []) {
+                unset($positions[$group]);
+            }
+        }
+        $pg = is_array($custom['photo_gallery'] ?? null) ? $custom['photo_gallery'] : [];
+        if (is_array($positions['photo_gallery'] ?? null)) {
+            foreach (['cover', 'footer'] as $slot) {
+                $has = ! empty(array_filter((array) ($pg[$slot] ?? []), fn ($p) => is_string($p) && $p !== ''));
+                if (! $has) {
+                    unset($positions['photo_gallery'][$slot]);
+                }
+            }
+            if ($positions['photo_gallery'] === []) {
+                unset($positions['photo_gallery']);
+            }
+        }
+        $supporting = array_values(array_filter((array) ($custom['supporting_photos'] ?? []), fn ($p) => is_string($p) && $p !== ''));
+        if (is_array($positions['supporting'] ?? null)) {
+            $clean = [];
+            foreach ($positions['supporting'] as $k => $pos) {
+                $idx = (int) $k;
+                if ($idx >= 0 && $idx < count($supporting)) {
+                    $clean[(string) $idx] = $pos;
+                }
+            }
+            $positions['supporting'] = $clean !== [] ? $clean : null;
+            if ($positions['supporting'] === null) {
+                unset($positions['supporting']);
+            }
+        }
+        $invitation->loadMissing(['groom', 'bride']);
+        foreach (['cover', 'groom', 'bride', 'share'] as $single) {
+            if ($single === 'cover') {
+                $has = ! empty(array_filter((array) ($pg['cover'] ?? []), fn ($p) => is_string($p) && $p !== ''))
+                    || ! empty(array_filter((array) (($custom['backgrounds'] ?? [])['cover'] ?? []), fn ($p) => is_string($p) && $p !== ''));
+                if (! $has) {
+                    unset($positions['cover']);
+                }
+            }
+            if ($single === 'groom' && ! $invitation->groom?->photo) {
+                unset($positions['groom']);
+            }
+            if ($single === 'bride' && ! $invitation->bride?->photo) {
+                unset($positions['bride']);
+            }
+            if ($single === 'share' && empty($custom['share_image'])) {
+                unset($positions['share']);
+            }
+        }
+        $custom['photo_positions'] = $positions;
+        $settings->fill(['invitation_id' => $invitation->id, 'custom_settings' => $custom])->save();
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function sanitizePhotoPositions(mixed $value): array
+    {
+        if (! is_array($value)) {
+            return [];
+        }
+
+        $allowed = ['cover', 'groom', 'bride', 'stories', 'galleries', 'photo_gallery', 'supporting', 'backgrounds', 'share'];
+        $out = [];
+
+        foreach ($allowed as $key) {
+            if (! array_key_exists($key, $value)) {
+                continue;
+            }
+
+            $node = $value[$key];
+
+            if (in_array($key, ['cover', 'groom', 'bride', 'share'], true)) {
+                $pos = $this->sanitizeFocalPoint($node);
+                if ($pos !== null) {
+                    $out[$key] = $pos;
+                }
+
+                continue;
+            }
+
+            if (! is_array($node)) {
+                continue;
+            }
+
+            $map = [];
+            foreach ($node as $childKey => $childValue) {
+                $pos = $this->sanitizeFocalPoint($childValue);
+                if ($pos === null) {
+                    continue;
+                }
+                $map[(string) $childKey] = $pos;
+            }
+
+            if ($map !== []) {
+                $out[$key] = $map;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * @return array{x:float,y:float}|null
+     */
+    private function sanitizeFocalPoint(mixed $value): ?array
+    {
+        if (! is_array($value)) {
+            return null;
+        }
+
+        $x = $value['x'] ?? null;
+        $y = $value['y'] ?? null;
+        if (! is_numeric($x) || ! is_numeric($y)) {
+            return null;
+        }
+
+        $x = max(0.0, min(100.0, round((float) $x, 2)));
+        $y = max(0.0, min(100.0, round((float) $y, 2)));
+
+        // Default position - no need to store.
+        if (abs($x - 50.0) < 0.01 && abs($y - 50.0) < 0.01) {
+            return null;
+        }
+
+        return ['x' => $x, 'y' => $y];
     }
 
     private function nullableString(mixed $value): ?string

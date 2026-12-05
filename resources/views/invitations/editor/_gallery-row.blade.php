@@ -18,7 +18,12 @@
         </div>
     </div>
     <div class="upload-row">
-        <img id="gallery-preview-{{ $index }}" class="thumb" src="{{ $imageUrl }}" alt="" style="{{ $imageUrl ? '' : 'display:none' }}">
+        <div>
+            <img id="gallery-preview-{{ $index }}" class="thumb" src="{{ $imageUrl }}" alt="" style="{{ $imageUrl ? '' : 'display:none' }}">
+            @if (!empty($canEditPhotoPositions) && data_get($row, 'id'))
+                <button type="button" class="focal-btn" data-focal-for="gallery-preview-{{ $index }}" data-focal-group="galleries" data-focal-key="{{ data_get($row, 'id') }}" data-focal-label="Posisi foto galeri {{ $index + 1 }}">Atur Posisi</button>
+            @endif
+        </div>
         <div class="upload-control">
             <label>
                 <span>Caption</span>

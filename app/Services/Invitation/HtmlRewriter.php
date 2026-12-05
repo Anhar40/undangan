@@ -18,6 +18,55 @@ class HtmlRewriter
         return e($value ?? '');
     }
 
+    /**
+     * @param  array{x?:mixed,y?:mixed}|null  $position
+     */
+    public function focalObjectPositionStyle(?array $position): string
+    {
+        $p = $this->normalizeFocalPoint($position);
+        if ($p === null) {
+            return '';
+        }
+
+        return 'object-fit:cover;object-position:'.$p['x'].'% '.$p['y'].'%;';
+    }
+
+    /**
+     * @param  array{x?:mixed,y?:mixed}|null  $position
+     */
+    public function focalBackgroundPosition(?array $position): string
+    {
+        $p = $this->normalizeFocalPoint($position);
+        if ($p === null) {
+            return '';
+        }
+
+        return $p['x'].'% '.$p['y'].'%';
+    }
+
+    /**
+     * @param  array{x?:mixed,y?:mixed}|null  $position
+     * @return array{x:float,y:float}|null
+     */
+    public function normalizeFocalPoint(?array $position): ?array
+    {
+        if (! is_array($position)) {
+            return null;
+        }
+        $x = $position['x'] ?? null;
+        $y = $position['y'] ?? null;
+        if (! is_numeric($x) || ! is_numeric($y)) {
+            return null;
+        }
+        $x = max(0.0, min(100.0, round((float) $x, 2)));
+        $y = max(0.0, min(100.0, round((float) $y, 2)));
+        if (abs($x - 50.0) < 0.01 && abs($y - 50.0) < 0.01) {
+            return null;
+        }
+
+        return ['x' => $x, 'y' => $y];
+    }
+
     /** Remove WordPress-only markup and point every mirrored asset at local files. */
     public function prepare(string $html): string
     {
@@ -32,7 +81,55 @@ class HtmlRewriter
             $html,
         );
 
+        $html = $this->markLazyLoaded($html);
+
         return $this->rewriteAssetUrls($html);
+    }
+
+    /**
+     * Elementor's runtime adds `.e-lazyloaded` to containers once they are in
+     * view, and its stylesheet forces `background-image: none !important` on
+     * the 4th and later containers until that happens. Since the mirrored
+     * templates render as static HTML, the class is applied here so every
+     * photo background the design defines actually paints.
+     */
+    private function markLazyLoaded(string $html): string
+    {
+        return preg_replace_callback(
+            '~<div\b[^>]*\bclass="([^"]*\be-con\b[^"]*)"~i',
+            static function (array $matches): string {
+                if (str_contains($matches[1], 'e-lazyloaded')) {
+                    return $matches[0];
+                }
+
+                return str_replace(
+                    'class="'.$matches[1].'"',
+                    'class="'.$matches[1].' e-lazyloaded"',
+                    $matches[0],
+                );
+            },
+            $html,
+        ) ?? $html;
+    }
+
+    /**
+     * Append a scoped stylesheet to the document head. Elementor stores photo
+     * backgrounds of some sections in its generated stylesheet instead of
+     * data-settings, so those slots can only be overridden with CSS.
+     */
+    public function appendHeadStyle(string $html, string $css): string
+    {
+        if (trim($css) === '') {
+            return $html;
+        }
+
+        $style = '<style>'.$css.'</style>'."\n";
+
+        // Mirrored templates can embed a second <head> inside a widget. Only
+        // the document's own head may receive the override.
+        $updated = preg_replace('~</head>~i', $style.'</head>', $html, 1);
+
+        return $updated ?? ($html.$style);
     }
 
     /** Inject document metadata, theme overrides, and the invitation runtime. */
@@ -222,7 +319,7 @@ class HtmlRewriter
         }
 
         $content = $escaped ? $this->e($content) : $content;
-        $pattern = '~^(<([ph1-6]|span)\b[^>]*class="[^"]*elementor-heading-title[^"]*"[^>]*>)(.*?)(</\2>)~is';
+        $pattern = '~^(<((?:h[1-6]|p|span|div))\b[^>]*class="[^"]*elementor-heading-title[^"]*"[^>]*>)(.*?)(</\2>)~is';
 
         if (preg_match($pattern, trim($inner), $matches)) {
             $leading = substr($inner, 0, strpos($inner, '<'));
@@ -261,6 +358,71 @@ class HtmlRewriter
         return $this->replaceWidgetInner($html, $dataId, $inner);
     }
 
+    /**
+     * Replace all item texts in an Elementor icon-list widget.
+     *
+     * A row whose value is an empty string carries no information for the
+     * guest, so the whole row is hidden instead of leaving its icon behind.
+     *
+     * @param  array<int, string>  $values
+     */
+    public function setIconListItems(string $html, string $dataId, array $values): string
+    {
+        $inner = $this->widgetInner($html, $dataId);
+
+        if ($inner === null || $values === []) {
+            return $html;
+        }
+
+        $index = 0;
+        $inner = preg_replace_callback(
+            '~(<span class="elementor-icon-list-text"[^>]*>).*?(</span>)~is',
+            function (array $matches) use ($values, &$index): string {
+                $value = $values[$index] ?? null;
+                $index++;
+
+                return $value === null ? $matches[0] : $matches[1].$this->e($value).$matches[2];
+            },
+            $inner,
+        ) ?? $inner;
+
+        $index = 0;
+        $inner = preg_replace_callback(
+            '~<li\b[^>]*>.*?</li>~is',
+            function (array $matches) use ($values, &$index): string {
+                $value = $values[$index] ?? null;
+                $index++;
+
+                return $value !== null && trim($value) === ''
+                    ? $this->hideElementMarkup($matches[0])
+                    : $matches[0];
+            },
+            $inner,
+        ) ?? $inner;
+
+        return $this->replaceWidgetInner($html, $dataId, $inner);
+    }
+
+    /**
+     * Add an inline `display:none` to a single element's opening tag.
+     */
+    private function hideElementMarkup(string $markup): string
+    {
+        if (preg_match('~^<[a-z]+\b([^>]*)>~i', $markup, $matches) !== 1) {
+            return $markup;
+        }
+
+        $attributes = $matches[1];
+
+        if (preg_match('~\sstyle\s*=\s*"([^"]*)"~i', $attributes, $style) === 1) {
+            $merged = rtrim(trim($style[1]), ';').';display:none';
+
+            return preg_replace('~\sstyle\s*=\s*"[^"]*"~i', ' style="'.$merged.'"', $markup, 1) ?? $markup;
+        }
+
+        return preg_replace('~^(<[a-z]+\b)~i', '$1 style="display:none"', $markup, 1) ?? $markup;
+    }
+
     public function setButtonLabel(string $html, string $dataId, string $label): string
     {
         $inner = $this->widgetInner($html, $dataId);
@@ -292,6 +454,33 @@ class HtmlRewriter
         $inner = preg_replace_callback(
             '~(<div class="copy-content spancontent"[^>]*>).*?(</div>)~is',
             static fn (array $matches): string => $matches[1].$value.$matches[2],
+            $inner,
+            1,
+        ) ?? $inner;
+
+        return $this->replaceWidgetInner($html, $dataId, $inner);
+    }
+
+    /** Set both displayed number (.head-title) and copied value (.copy-content). */
+    public function setCopyText(string $html, string $dataId, string $value, ?string $display = null): string
+    {
+        $inner = $this->widgetInner($html, $dataId);
+
+        if ($inner === null) {
+            return $html;
+        }
+
+        $copy = $this->e($value);
+        $shown = $this->e($display ?? $value);
+        $inner = preg_replace_callback(
+            '~(<div class="head-title"[^>]*>).*?(</div>)~is',
+            static fn (array $matches): string => $matches[1].$shown.$matches[2],
+            $inner,
+            1,
+        ) ?? $inner;
+        $inner = preg_replace_callback(
+            '~(<div class="copy-content spancontent"[^>]*>).*?(</div>)~is',
+            static fn (array $matches): string => $matches[1].$copy.$matches[2],
             $inner,
             1,
         ) ?? $inner;
@@ -356,7 +545,7 @@ class HtmlRewriter
         return $html;
     }
 
-    public function setCounter(string $html, string $dataId, int $value): string
+    public function setCounter(string $html, string $dataId, int $value, ?string $title = null): string
     {
         $inner = $this->widgetInner($html, $dataId);
 
@@ -370,8 +559,210 @@ class HtmlRewriter
             '${1}'.$value.'${2}',
             $inner,
         ) ?? $inner;
+        if ($title !== null) {
+            $escaped = $this->e($title);
+            $inner = preg_replace_callback(
+                '~(<div class="elementor-counter-title"[^>]*>).*?(</div>)~is',
+                static fn (array $matches): string => $matches[1].$escaped.$matches[2],
+                $inner,
+                1,
+            ) ?? $inner;
+        }
 
         return $this->replaceWidgetInner($html, $dataId, $inner);
+    }
+
+    public function setTextWidget(string $html, string $dataId, string $value): string
+    {
+        $inner = $this->widgetInner($html, $dataId);
+
+        if ($inner === null) {
+            return $html;
+        }
+
+        $content = $this->lineBreaks($value);
+        $newInner = preg_replace_callback(
+            '~(<p\b[^>]*>).*?(</p>)~is',
+            static fn (array $matches): string => $matches[1].$content.$matches[2],
+            $inner,
+            1,
+        );
+
+        if ($newInner === null || $newInner === $inner) {
+            $newInner = '<p>'.$content.'</p>';
+        }
+
+        return $this->replaceWidgetInner($html, $dataId, $newInner);
+    }
+
+    /**
+     * Replace every paragraph in an Elementor text-editor widget. Templates
+     * sometimes ship two paragraphs (date + time, or parents + placeholder
+     * lorem) and replacing only the first one leaves stale source text behind.
+     *
+     * @param  array<int, string>  $lines
+     */
+    public function setTextWidgetLines(string $html, string $dataId, array $lines): string
+    {
+        $inner = $this->widgetInner($html, $dataId);
+
+        if ($inner === null) {
+            return $html;
+        }
+
+        $paragraphs = '';
+        foreach ($lines as $line) {
+            if (trim((string) $line) === '') {
+                continue;
+            }
+            $paragraphs .= '<p>'.$this->lineBreaks((string) $line).'</p>';
+        }
+
+        $newInner = preg_replace('~(<p\b[^>]*>.*?</p>\s*)+~is', $paragraphs, $inner, 1, $count);
+
+        if ($newInner === null || $count === 0) {
+            return $paragraphs === ''
+                ? $this->replaceWidgetInner($html, $dataId, $inner)
+                : $this->setTextWidget($html, $dataId, implode("\n", $lines));
+        }
+
+        return $this->replaceWidgetInner($html, $dataId, $newInner);
+    }
+
+    public function setDividerText(string $html, string $dataId, string $value): string
+    {
+        $inner = $this->widgetInner($html, $dataId);
+
+        if ($inner === null) {
+            return $html;
+        }
+
+        $escaped = $this->e($value);
+        $inner = preg_replace_callback(
+            '~(<span class="elementor-divider__text[^"]*"[^>]*>).*?(</span>)~is',
+            static fn (array $matches): string => $matches[1].$escaped.$matches[2],
+            $inner,
+            1,
+        ) ?? $inner;
+
+        return $this->replaceWidgetInner($html, $dataId, $inner);
+    }
+
+    public function setIconBoxContent(string $html, string $dataId, string $title, string $description): string
+    {
+        $inner = $this->widgetInner($html, $dataId);
+
+        if ($inner === null) {
+            return $html;
+        }
+
+        $inner = preg_replace_callback(
+            '~(<div class="elementor-icon-box-title"[^>]*>\s*<span[^>]*>).*?(</span>\s*</div>)~is',
+            fn (array $matches): string => $matches[1].$this->e($title).$matches[2],
+            $inner,
+            1,
+        ) ?? $inner;
+        $inner = preg_replace_callback(
+            '~(<p class="elementor-icon-box-description"[^>]*>).*?(</p>)~is',
+            fn (array $matches): string => $matches[1].$this->e($description).$matches[2],
+            $inner,
+            1,
+        ) ?? $inner;
+
+        return $this->replaceWidgetInner($html, $dataId, $inner);
+    }
+
+    public function setAnimatedHeadline(string $html, string $dataId, string $value): string
+    {
+        $inner = $this->widgetInner($html, $dataId);
+
+        if ($inner === null) {
+            return $html;
+        }
+
+        $escaped = $this->e($value);
+        $inner = preg_replace_callback(
+            '~(<span class="elementor-headline-dynamic-text[^"]*"[^>]*>).*?(</span>)~is',
+            static fn (array $matches): string => $matches[1].$escaped.$matches[2],
+            $inner,
+            1,
+        ) ?? $inner;
+
+        $bounds = $this->widgetBounds($html, $dataId);
+        if ($bounds !== null) {
+            $opening = substr($html, $bounds['start'], $bounds['innerStart'] - $bounds['start']);
+            $opening = preg_replace_callback(
+                '~data-settings="([^"]*)"~i',
+                function (array $matches) use ($value): string {
+                    $settings = html_entity_decode($matches[1], ENT_QUOTES | ENT_HTML5);
+                    $decoded = json_decode($settings, true);
+                    if (! is_array($decoded)) {
+                        return $matches[0];
+                    }
+                    $decoded['rotating_text'] = $value;
+                    $json = json_encode($decoded, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+                    if ($json === false) {
+                        return $matches[0];
+                    }
+
+                    return 'data-settings="'.e($json).'"';
+                },
+                $opening,
+                1,
+            ) ?? $opening;
+            $html = substr_replace($html, $opening, $bounds['start'], $bounds['innerStart'] - $bounds['start']);
+            $bounds = $this->widgetBounds($html, $dataId);
+            if ($bounds !== null) {
+                return substr_replace($html, $inner, $bounds['innerStart'], $bounds['innerEnd'] - $bounds['innerStart']);
+            }
+        }
+
+        return $this->replaceWidgetInner($html, $dataId, $inner);
+    }
+
+    /**
+     * Replace a native HTML bank-select widget (<select id="dropdown">...).
+     *
+     * @param  array<int, array{label:string,value:string}>  $options
+     */
+    public function setBankSelect(string $html, string $dataId, array $options): string
+    {
+        $inner = $this->widgetInner($html, $dataId);
+
+        if ($inner === null) {
+            return $html;
+        }
+
+        if ($options === []) {
+            return $this->replaceWidgetInner($html, $dataId, $inner);
+        }
+
+        $optionHtml = '<option value=" ">PILIH REKENING</option>';
+        foreach ($options as $option) {
+            $label = $this->e(trim((string) ($option['label'] ?? '')));
+            $value = $this->e(trim((string) ($option['value'] ?? '')));
+            if ($label === '' && $value === '') {
+                continue;
+            }
+            if ($label === '') {
+                $label = $value;
+            }
+            $optionHtml .= '<option value="'.$value.'">'.$label.'</option>';
+        }
+
+        $inner = preg_replace(
+            '~(<select\b[^>]*id=["\']dropdown["\'][^>]*>).*?(</select>)~is',
+            '$1'.$optionHtml.'$2',
+            $inner,
+            1,
+        ) ?? $inner;
+
+        return $this->replaceWidgetInner($html, $dataId, $inner);
+    }
+
+    private function lineBreaks(?string $value): string
+    {
+        return nl2br($this->e($value), false);
     }
 
     public function setLinkHref(string $html, string $dataId, ?string $url): string
@@ -398,9 +789,11 @@ class HtmlRewriter
      * slideshow completely so template sample photos never leak into a real
      * invitation that has no uploaded background.
      *
+    /**
      * @param  array<int, string>|string|null  $urls
+     * @param  array{x?:mixed,y?:mixed}|null  $focal
      */
-    public function setBackgroundGallery(string $html, string $dataId, array|string|null $urls): string
+    public function setBackgroundGallery(string $html, string $dataId, array|string|null $urls, ?array $focal = null, ?string $focalGroup = null, string|int|null $focalKey = null): string
     {
         $urls = is_array($urls) ? array_values(array_filter($urls)) : ($urls ? [$urls] : []);
         $needle = 'data-id="'.$dataId.'"';
@@ -423,17 +816,29 @@ class HtmlRewriter
         }
 
         $items = [];
+        $bgPos = $this->focalBackgroundPosition($focal);
 
         foreach ($urls as $index => $url) {
             $jsonUrl = json_encode(
                 (string) $url,
                 JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR,
             );
-            $items[] = '&quot;id&quot;:'.$index.',&quot;url&quot;:'.e($jsonUrl);
+            $item = '&quot;id&quot;:'.$index.',&quot;url&quot;:'.e($jsonUrl);
+            if ($bgPos !== '') {
+                $item .= ',&quot;background_position&quot;:&quot;'.e($bgPos).'&quot;';
+            }
+            $items[] = $item;
         }
 
         $encoded = 'background_slideshow_gallery&quot;:'.($items !== [] ? '[{'.implode('},{', $items).'}]' : '[]');
         $openingTag = substr($html, $openStart, $openEnd - $openStart + 1);
+        if ($focalGroup !== null) {
+            $fg = $this->e($focalGroup);
+            $fk = $this->e((string) ($focalKey ?? ''));
+            if (! str_contains($openingTag, 'data-focal-group=')) {
+                $openingTag = preg_replace('/^<([a-z0-9]+)/i', '<$1 data-focal-group="'.$fg.'" data-focal-key="'.$fk.'"', $openingTag, 1) ?? $openingTag;
+            }
+        }
         $updatedTag = preg_replace('~background_slideshow_gallery&quot;:\[.*?\]~s', $encoded, $openingTag, 1);
 
         if (! $updatedTag || $updatedTag === $openingTag) {
@@ -470,7 +875,7 @@ class HtmlRewriter
         return substr_replace($html, $items, $innerStart, $innerEnd - $innerStart);
     }
 
-    public function setImageSource(string $html, string $dataId, ?string $url): string
+    public function setImageSource(string $html, string $dataId, ?string $url, ?array $position = null, ?string $focalGroup = null, string|int|null $focalKey = null): string
     {
         $inner = $this->widgetInner($html, $dataId);
 
@@ -478,7 +883,13 @@ class HtmlRewriter
             return $html;
         }
 
-        $image = '<img decoding="async" src="'.$this->e($url).'" alt="">';
+        $style = $this->focalObjectPositionStyle($position);
+        $styleAttr = $style !== '' ? ' style="'.$this->e($style).'"' : '';
+        $dataAttr = '';
+        if ($focalGroup !== null) {
+            $dataAttr = ' data-focal-group="'.$this->e($focalGroup).'" data-focal-key="'.$this->e((string) ($focalKey ?? '')).'"';
+        }
+        $image = '<img decoding="async" src="'.$this->e($url).'" alt=""'.$styleAttr.$dataAttr.'>';
         $inner = preg_replace('~<img\b[^>]*>~i', $image, $inner, 1) ?? $inner;
 
         return $this->replaceWidgetInner($html, $dataId, $inner);
@@ -491,7 +902,11 @@ class HtmlRewriter
      *
      * @param  array<int, string>  $urls
      */
-    public function setCarouselImages(string $html, string $dataId, array $urls): string
+    /**
+     * @param  array<int, string>  $urls
+     * @param  array<int|string, array{x?:mixed,y?:mixed}>  $positions
+     */
+    public function setCarouselImages(string $html, string $dataId, array $urls, array $positions = [], ?string $focalGroup = null): string
     {
         $inner = $this->widgetInner($html, $dataId);
 
@@ -520,10 +935,15 @@ class HtmlRewriter
 
         $slides = '';
         foreach (array_values($urls) as $index => $url) {
+            $bgPos = $this->focalBackgroundPosition($positions[$index] ?? $positions[(string) $index] ?? null);
+            $bgPosStyle = $bgPos !== '' ? ';background-position:'.$bgPos : ';background-position:center center';
+            $focalAttr = $focalGroup !== null
+                ? ' data-focal-group="'.$this->e($focalGroup).'" data-focal-key="'.$this->e((string) $index).'"'
+                : '';
             $slides .= '<div class="swiper-slide">'
                 .'<div class="elementor-carousel-image" role="img"'
-                .' aria-label="Foto '.($index + 1).'"'
-                .' style="background-image: url('.$this->e($url).')"></div>'
+                .' aria-label="Foto '.($index + 1).'"'.$focalAttr
+                .' style="background-image: url('.$this->e($url).')'.$bgPosStyle.'"></div>'
                 .'</div>';
         }
 
@@ -621,7 +1041,6 @@ class HtmlRewriter
                 'WDP_WP',
                 'cevar',
                 '\.countdown\(\)',
-                'disableScrolling',
                 'lazyloadRunObserver',
                 'wdp_script',
             ];
@@ -632,6 +1051,11 @@ class HtmlRewriter
                 }
             }
 
+            // `disableScrolling` belongs to the template's own cover gate: it
+            // locks the page and then reveals the invitation through
+            // bukaCover(). Dropping the whole block would leave the cover
+            // permanently fixed and the "Buka Undangan" button dead, so it is
+            // kept. Only the WordPress/AJAX parts are removed elsewhere.
             if (preg_match('~<script\b[^>]*\b(?:src|id)=["\'][^"\']*(?:wdp_|weddingpress-|kirim-kit|comment-reply|wp-embed|wp-emoji|exad-scripts)[^"\']*["\']~i', $script)) {
                 return '';
             }
@@ -657,12 +1081,16 @@ class HtmlRewriter
             [
                 'https:\\/\\/api.sewaundangan.com\\/music\\/',
                 'http:\\/\\/api.sewaundangan.com\\/music\\/',
+                '\\/\\/api.sewaundangan.com\\/music\\/',
                 'https:\\/\\/bukaundangan.com\\/',
                 'http:\\/\\/bukaundangan.com\\/',
+                '\\/\\/bukaundangan.com\\/',
             ],
             [
                 '/assets/templates/tema1/music/',
                 '/assets/templates/tema1/music/',
+                '/assets/templates/tema1/music/',
+                '/assets/templates/'.$this->key.'/',
                 '/assets/templates/'.$this->key.'/',
                 '/assets/templates/'.$this->key.'/',
             ],
@@ -671,7 +1099,7 @@ class HtmlRewriter
 
         // Plain URLs in CSS, src, href and inline scripts.
         $html = preg_replace('~https?://api\.sewaundangan\.com/music/~i', '/assets/templates/tema1/music/', $html) ?? $html;
-        $html = preg_replace('~https?://(?:www\.)?bukaundangan\.com/~i', '/assets/templates/'.$this->key.'/', $html) ?? $html;
+        $html = preg_replace('~(?:https?:)?//(?:www\.)?bukaundangan\.com/~i', '/assets/templates/'.$this->key.'/', $html) ?? $html;
 
         // Mirrored files were saved without their WordPress cache-busting query.
         $html = preg_replace('~(/assets/templates/[^"\'<>\s\)]+)\?[^"\'<>\s\)]*~', '$1', $html) ?? $html;
@@ -790,15 +1218,19 @@ class HtmlRewriter
             .'.ud-notice{top:16px;border-left:4px solid #b5935a}'
             .'.ud-toast{bottom:84px;border-left:4px solid #2f7d5b}'
             .'.ud-toast[hidden]{display:none}'
-            .'.ud-notice button,.ud-lightbox-close{border:0;background:rgba(42,37,32,.08);color:#2a2520;'
+            .'.ud-notice button,.ud-lightbox-close,.ud-lightbox-nav{border:0;background:rgba(42,37,32,.08);color:#2a2520;'
             .'width:28px;height:28px;border-radius:50%;cursor:pointer;font-size:18px;line-height:1}'
-            .'.ud-notice button:hover,.ud-lightbox-close:hover{background:rgba(42,37,32,.16)}'
-            .'.ud-lightbox-close{position:absolute;top:16px;right:16px;width:40px;height:40px;background:#fff;color:#171411;font-size:26px}'
-            .'.ud-lightbox figure{margin:0;display:flex;flex-direction:column;align-items:center;gap:12px;max-width:100%;max-height:100%}'
-            .'.ud-lightbox img{display:block;max-width:100%;max-height:calc(100vh - 72px);object-fit:contain;border-radius:10px}'
+            .'.ud-notice button:hover,.ud-lightbox-close:hover,.ud-lightbox-nav:hover{background:rgba(42,37,32,.16)}'
+            .'.ud-lightbox-close{position:absolute;top:16px;right:16px;width:40px;height:40px;background:#fff;color:#171411;font-size:26px;z-index:2}'
+            .'.ud-lightbox-nav{position:absolute;top:50%;transform:translateY(-50%);width:44px;height:44px;background:rgba(255,255,255,.92);color:#171411;font-size:28px;z-index:2;display:flex;align-items:center;justify-content:center}'
+            .'.ud-lightbox-nav[hidden]{display:none}'
+            .'.ud-lightbox-prev{left:16px}'
+            .'.ud-lightbox-next{right:16px}'
+            .'.ud-lightbox figure{margin:0;display:flex;flex-direction:column;align-items:center;gap:12px;max-width:100%;max-height:100%;padding:0 56px}'
+            .'.ud-lightbox img{display:block;max-width:100%;max-height:calc(100vh - 72px);object-fit:contain;border-radius:10px;user-select:none;-webkit-user-drag:none}'
             .'.ud-lightbox figcaption{color:#fff;font:500 13px/1.4 Jost,system-ui,sans-serif;text-align:center}'
-            .'[data-ud-notice] button:focus-visible,.ud-lightbox-close:focus-visible{outline:3px solid #b5935a;outline-offset:3px}'
-            .'@media(max-width:600px){.ud-notice{top:8px}.ud-toast{bottom:72px}.ud-lightbox-close{top:10px;right:10px}}'
+            .'[data-ud-notice] button:focus-visible,.ud-lightbox-close:focus-visible,.ud-lightbox-nav:focus-visible{outline:3px solid #b5935a;outline-offset:3px}'
+            .'@media(max-width:600px){.ud-notice{top:8px}.ud-toast{bottom:72px}.ud-lightbox-close{top:10px;right:10px}.ud-lightbox-nav{width:38px;height:38px;font-size:24px}.ud-lightbox-prev{left:8px}.ud-lightbox-next{right:8px}.ud-lightbox figure{padding:0 44px}}'
             .'</style>'."\n";
 
         // Template colours, fonts and spacing are authoritative. Customer
@@ -1097,7 +1529,12 @@ class HtmlRewriter
     (config.hiddenIds || []).forEach(function (id) {
         const node = document.querySelector('[data-id="' + id + '"]');
         if (!node) return;
-        const section = node.closest('section.elementor-top-section') || node.closest('section') || node;
+        // Legacy templates wrap each block in <section class="elementor-top-section">,
+        // newer ones use Elementor containers (<div class="e-con e-parent">).
+        const section = node.closest('section.elementor-top-section')
+            || node.closest('.e-con.e-parent')
+            || node.closest('section')
+            || node;
         section.style.setProperty('display', 'none', 'important');
     });
 
@@ -1247,8 +1684,10 @@ class HtmlRewriter
 
     let lastFocusedElement = null;
 
-    function openLightbox(source, caption) {
+    function openLightbox(items, startIndex) {
         if (document.querySelector('[data-ud-lightbox]')) return;
+        if (!items || !items.length) return;
+        let index = Math.max(0, Math.min(startIndex || 0, items.length - 1));
         lastFocusedElement = document.activeElement;
 
         const overlay = document.createElement('div');
@@ -1262,19 +1701,48 @@ class HtmlRewriter
         const closeButton = document.createElement('button');
         closeButton.type = 'button';
         closeButton.className = 'ud-lightbox-close';
-        closeButton.textContent = '×';
+        closeButton.textContent = '\u00D7';
         closeButton.setAttribute('aria-label', 'Tutup pratinjau foto');
+
+        const prevButton = document.createElement('button');
+        prevButton.type = 'button';
+        prevButton.className = 'ud-lightbox-nav ud-lightbox-prev';
+        prevButton.innerHTML = '&#8249;';
+        prevButton.setAttribute('aria-label', 'Foto sebelumnya');
+
+        const nextButton = document.createElement('button');
+        nextButton.type = 'button';
+        nextButton.className = 'ud-lightbox-nav ud-lightbox-next';
+        nextButton.innerHTML = '&#8250;';
+        nextButton.setAttribute('aria-label', 'Foto berikutnya');
 
         const figure = document.createElement('figure');
         const preview = document.createElement('img');
-        preview.src = source;
-        preview.alt = caption || 'Foto galeri undangan';
+        const captionNode = document.createElement('figcaption');
         figure.appendChild(preview);
+        figure.appendChild(captionNode);
 
-        if (caption) {
-            const captionNode = document.createElement('figcaption');
-            captionNode.textContent = caption;
-            figure.appendChild(captionNode);
+        function render() {
+            const current = items[index] || {};
+            preview.src = current.src || '';
+            preview.alt = current.caption || 'Foto galeri undangan';
+            captionNode.textContent = current.caption || ((items.length > 1) ? ('Foto ' + (index + 1) + ' dari ' + items.length) : '');
+            captionNode.style.display = captionNode.textContent ? '' : 'none';
+            const many = items.length > 1;
+            prevButton.hidden = !many;
+            nextButton.hidden = !many;
+        }
+
+        function showNext() {
+            if (items.length < 2) return;
+            index = (index + 1) % items.length;
+            render();
+        }
+
+        function showPrev() {
+            if (items.length < 2) return;
+            index = (index - 1 + items.length) % items.length;
+            render();
         }
 
         function closeLightbox() {
@@ -1287,15 +1755,47 @@ class HtmlRewriter
 
         function onKeydown(event) {
             if (event.key === 'Escape') closeLightbox();
+            if (event.key === 'ArrowRight') showNext();
+            if (event.key === 'ArrowLeft') showPrev();
         }
 
+        let touchStartX = 0;
+        let touchStartY = 0;
+        let touchDeltaX = 0;
+        overlay.addEventListener('touchstart', function (event) {
+            if (!event.touches || !event.touches[0]) return;
+            touchStartX = event.touches[0].clientX;
+            touchStartY = event.touches[0].clientY;
+            touchDeltaX = 0;
+        }, { passive: true });
+        overlay.addEventListener('touchmove', function (event) {
+            if (!event.touches || !event.touches[0]) return;
+            touchDeltaX = event.touches[0].clientX - touchStartX;
+            const deltaY = Math.abs(event.touches[0].clientY - touchStartY);
+            if (Math.abs(touchDeltaX) > deltaY && Math.abs(touchDeltaX) > 10) {
+                event.preventDefault();
+            }
+        }, { passive: false });
+        overlay.addEventListener('touchend', function () {
+            if (Math.abs(touchDeltaX) > 45) {
+                if (touchDeltaX < 0) showNext();
+                else showPrev();
+            }
+            touchDeltaX = 0;
+        }, { passive: true });
+
         closeButton.addEventListener('click', closeLightbox);
+        prevButton.addEventListener('click', function (event) { event.stopPropagation(); showPrev(); });
+        nextButton.addEventListener('click', function (event) { event.stopPropagation(); showNext(); });
         overlay.addEventListener('click', function (event) {
             if (event.target === overlay) closeLightbox();
         });
         document.addEventListener('keydown', onKeydown);
 
+        render();
         overlay.appendChild(closeButton);
+        overlay.appendChild(prevButton);
+        overlay.appendChild(nextButton);
         overlay.appendChild(figure);
         document.body.appendChild(overlay);
         closeButton.focus();
@@ -1304,10 +1804,24 @@ class HtmlRewriter
     document.querySelectorAll('.e-gallery-item').forEach(function (item) {
         item.addEventListener('click', function (event) {
             event.preventDefault();
-            const image = item.querySelector('.e-gallery-image');
-            const source = item.getAttribute('href') || (image && image.getAttribute('data-thumbnail'));
-            if (!source) return;
-            openLightbox(source, item.getAttribute('data-elementor-lightbox-title') || '');
+            const slideshow = item.getAttribute('data-elementor-lightbox-slideshow');
+            const group = slideshow
+                ? Array.prototype.slice.call(document.querySelectorAll('.e-gallery-item[data-elementor-lightbox-slideshow="' + slideshow.replace(/"/g, '\\"') + '"]'))
+                : Array.prototype.slice.call(document.querySelectorAll('.e-gallery-item'));
+            const items = group.map(function (entry) {
+                const image = entry.querySelector('.e-gallery-image');
+                return {
+                    src: entry.getAttribute('href') || (image && image.getAttribute('data-thumbnail')) || '',
+                    caption: entry.getAttribute('data-elementor-lightbox-title') || ''
+                };
+            }).filter(function (entry) { return !!entry.src; });
+            const clickedImage = item.querySelector('.e-gallery-image');
+            const clickedSrc = item.getAttribute('href') || (clickedImage && clickedImage.getAttribute('data-thumbnail')) || '';
+            let startIndex = 0;
+            for (let i = 0; i < items.length; i++) {
+                if (items[i].src === clickedSrc) { startIndex = i; break; }
+            }
+            openLightbox(items, startIndex);
         });
     });
 
@@ -1545,12 +2059,14 @@ JS;
      */
     private function hiddenElementCss(string $html, array $hiddenIds, array $hiddenWidgets): string
     {
-        if ($hiddenIds === [] && $hiddenWidgets === []) {
-            return '';
-        }
-
+        // Elementor ships two layouts: the legacy <section class="elementor-top-section">
+        // and the newer container markup (<div class="... e-con-boxed e-con e-parent"
+        // data-id="...">). Both must be collected, otherwise a container-based
+        // template (tema9) never finds its top-level wrapper and the section
+        // stays visible. Attribute order differs between the two, so the class
+        // and data-id are matched independently inside the same tag.
         preg_match_all(
-            '~<section\b[^>]*\bclass="[^"]*elementor-top-section[^"]*"[^>]*\bdata-id="([0-9a-fA-F]{6,8})"~i',
+            '~<(?:section|div)\b(?=[^>]*\bclass="[^"]*(?:elementor-top-section|e-con\b)[^"]*")(?=[^>]*\bdata-id="([0-9a-fA-F]{6,8})")[^>]*>~i',
             $html,
             $matches,
             PREG_OFFSET_CAPTURE | PREG_SET_ORDER,

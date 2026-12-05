@@ -8,16 +8,15 @@ use App\Enums\PaymentStatus;
 use App\Enums\Role;
 use App\Enums\UserStatus;
 use App\Models\Invitation;
-use App\Models\InvitationGallery;
-use App\Models\InvitationGreeting;
 use App\Models\Music;
 use App\Models\Template;
 use App\Models\User;
+use App\Services\Invitation\InvitationCreationService;
 use Database\Seeders\TemplateSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Http\UploadedFile;
 use Tests\Support\TemplateFidelityAssertions;
 use Tests\TestCase;
 
@@ -150,7 +149,7 @@ class TemplateDataConsistencyTest extends TestCase
             $this->assertStringContainsString('https://instagram.com/ahmad', $html, $slug);
             $this->assertStringContainsString('https://instagram.com/siti', $html, $slug);
             foreach (['https://youtube.com/live/khusus', 'https://facebook.com/ahmad', 'https://youtube.com/@ahmad', 'https://tiktok.com/@siti'] as $unsupported) {
-                $this->assertStringNotContainsString($unsupported, $html, $slug . ': ' . $unsupported);
+                $this->assertStringNotContainsString($unsupported, $html, $slug.': '.$unsupported);
             }
 
             // WhatsApp contact config is normalized and exposed to the runtime.
@@ -163,7 +162,7 @@ class TemplateDataConsistencyTest extends TestCase
             // data stays inside the template's own widgets.
             $stored = $invitation->fresh()->invitationSettings->custom_settings['photo_gallery'];
             $this->assertStringContainsString(
-                asset('storage/' . $stored['cover'][0]),
+                $this->photoUrl($stored['cover'][0]),
                 $html,
                 $slug,
             );
@@ -175,7 +174,7 @@ class TemplateDataConsistencyTest extends TestCase
             $this->assertStringNotContainsString('gift-qr-0', $html, $slug);
 
             // Guestbook/RSVP is rewired to Laravel and shows approved greetings.
-            $this->assertStringContainsString('/u/' . $invitation->slug . '/greetings', $html, $slug);
+            $this->assertStringContainsString('/u/'.$invitation->slug.'/greetings', $html, $slug);
             $this->assertStringContainsString('Tam undangan', $html, $slug);
             $this->assertStringContainsString('Ucapan dari tamu.', $html, $slug);
             $this->assertStringContainsString('Hadir', $html, $slug);
@@ -234,7 +233,7 @@ class TemplateDataConsistencyTest extends TestCase
                 'window.UD_CONFIG',
                 'name="viewport"',
             ] as $needle) {
-                $this->assertStringContainsString($needle, $html, $slug . ': ' . $needle);
+                $this->assertStringContainsString($needle, $html, $slug.': '.$needle);
             }
 
             $visible = $this->visibleMarkup($html);
@@ -252,9 +251,64 @@ class TemplateDataConsistencyTest extends TestCase
             $this->assertStringNotContainsString('>null<', $html, $slug);
 
             foreach ($expectations['present'] as $needle) {
-                $this->assertStringContainsString($needle, $html, $slug . ': ' . $needle);
+                $this->assertStringContainsString($needle, $html, $slug.': '.$needle);
             }
         }
+    }
+
+    public function test_tema9_keeps_name_parents_instagram_and_photo_on_the_same_couple_card(): void
+    {
+        [$user, $invitation] = $this->makeInvitation('tema9');
+        $payload = $this->fullPayload($invitation);
+        $payload['settings']['couple_order'] = 'male_first';
+        $payload['photos'] = [
+            'groom' => UploadedFile::fake()->image('groom.jpg', 400, 400),
+            'bride' => UploadedFile::fake()->image('bride.jpg', 400, 400),
+        ];
+
+        $this->actingAs($user)
+            ->patch(route('invitations.update', $invitation), $payload, ['Accept' => 'application/json'])
+            ->assertOk();
+
+        $invitation->refresh();
+        $groomPhoto = $this->photoUrl($invitation->groom->photo);
+        $bridePhoto = $this->photoUrl($invitation->bride->photo);
+
+        $this->activate($invitation);
+        $html = (string) $this->getPublic($invitation)->getContent();
+        $xpath = $this->xpathFor($html);
+
+        $widget = static function (\DOMXPath $xpath, string $id): ?\DOMElement {
+            $node = $xpath->query('//*[@data-id="'.$id.'"]')->item(0);
+
+            return $node instanceof \DOMElement ? $node : null;
+        };
+
+        // male_first: the template's first card (left) holds the groom.
+        $firstCard = ['photo' => '6140a2e4', 'name' => '5f3432fe', 'parents' => '2c1fd0e8', 'instagram' => '3fbaf837'];
+        $secondCard = ['photo' => '5613fe21', 'name' => '362514a4', 'parents' => '285eadaf', 'instagram' => '1bb62dc2'];
+
+        $firstPhoto = $widget($xpath, $firstCard['photo']);
+        $this->assertNotNull($firstPhoto);
+        $firstImage = $xpath->query('.//img', $firstPhoto)->item(0);
+        $this->assertNotNull($firstImage);
+        $this->assertStringContainsString($groomPhoto, $firstImage->getAttribute('src'));
+        $this->assertStringContainsString('Ahmad Fauzi', $widget($xpath, $firstCard['name'])?->textContent ?? '');
+        $this->assertStringContainsString('Bapak Satu', $widget($xpath, $firstCard['parents'])?->textContent ?? '');
+        $this->assertStringContainsString('Ibu Satu', $widget($xpath, $firstCard['parents'])?->textContent ?? '');
+        $firstInstagram = $widget($xpath, $firstCard['instagram'])?->getElementsByTagName('a')->item(0);
+        $this->assertSame('https://instagram.com/ahmad', $firstInstagram?->getAttribute('href'));
+
+        $secondPhoto = $widget($xpath, $secondCard['photo']);
+        $this->assertNotNull($secondPhoto);
+        $secondImage = $xpath->query('.//img', $secondPhoto)->item(0);
+        $this->assertNotNull($secondImage);
+        $this->assertStringContainsString($bridePhoto, $secondImage->getAttribute('src'));
+        $this->assertStringContainsString('Siti Aisyah', $widget($xpath, $secondCard['name'])?->textContent ?? '');
+        $this->assertStringContainsString('Bapak Dua', $widget($xpath, $secondCard['parents'])?->textContent ?? '');
+        $this->assertStringContainsString('Ibu Dua', $widget($xpath, $secondCard['parents'])?->textContent ?? '');
+        $secondInstagram = $widget($xpath, $secondCard['instagram'])?->getElementsByTagName('a')->item(0);
+        $this->assertSame('https://instagram.com/siti', $secondInstagram?->getAttribute('href'));
     }
 
     public function test_tema1_public_page_keeps_the_native_sample_structure_with_database_photos(): void
@@ -273,19 +327,19 @@ class TemplateDataConsistencyTest extends TestCase
         $invitation->refresh();
         $this->assertNotNull($invitation->groom->photo);
         $this->assertNotNull($invitation->bride->photo);
-        $groomPhoto = asset('storage/' . $invitation->groom->photo);
-        $bridePhoto = asset('storage/' . $invitation->bride->photo);
+        $groomPhoto = $this->photoUrl($invitation->groom->photo);
+        $bridePhoto = $this->photoUrl($invitation->bride->photo);
         $custom = $invitation->invitationSettings->custom_settings;
         $coverPhotos = array_map(
-            static fn (string $path): string => asset('storage/' . $path),
+            fn (string $path): string => $this->photoUrl($path),
             $custom['photo_gallery']['cover'],
         );
         $supportingPhotos = array_map(
-            static fn (string $path): string => asset('storage/' . $path),
+            fn (string $path): string => $this->photoUrl($path),
             $custom['supporting_photos'],
         );
         $footerPhotos = array_map(
-            static fn (string $path): string => asset('storage/' . $path),
+            fn (string $path): string => $this->photoUrl($path),
             $custom['photo_gallery']['footer'],
         );
 
@@ -343,11 +397,11 @@ class TemplateDataConsistencyTest extends TestCase
 
         $custom = $invitation->fresh()->invitationSettings->custom_settings;
         $coverPhotos = array_map(
-            static fn (string $path): string => asset('storage/' . $path),
+            fn (string $path): string => $this->photoUrl($path),
             $custom['photo_gallery']['cover'],
         );
         $footerPhotos = array_map(
-            static fn (string $path): string => asset('storage/' . $path),
+            fn (string $path): string => $this->photoUrl($path),
             $custom['photo_gallery']['footer'],
         );
 
@@ -397,11 +451,11 @@ class TemplateDataConsistencyTest extends TestCase
         // and be visible when the customer actually supplied data for them.
         foreach (['12489c64', '39b55ef', 'a77be84', '18f5bfce', '680ac935', '7fd7436', '20ea64a'] as $id) {
             $this->assertNotNull(
-                $this->fidelityXPath($html)->query('//*[@data-id="' . $id . '"]')->item(0),
-                'native gift element missing: ' . $id,
+                $this->fidelityXPath($html)->query('//*[@data-id="'.$id.'"]')->item(0),
+                'native gift element missing: '.$id,
             );
-            $this->assertStringContainsString('data-id="' . $id . '"', $visible, 'native gift element not visible: ' . $id);
-            $this->assertNotContains($id, $hidden, 'native gift element hidden despite customer data: ' . $id);
+            $this->assertStringContainsString('data-id="'.$id.'"', $visible, 'native gift element not visible: '.$id);
+            $this->assertNotContains($id, $hidden, 'native gift element hidden despite customer data: '.$id);
         }
 
         foreach ([
@@ -414,7 +468,7 @@ class TemplateDataConsistencyTest extends TestCase
             'Jalan Kado No. 1',
             'Salin Alamat',
         ] as $needle) {
-            $this->assertStringContainsString($needle, $visible, 'gift data not visible: ' . $needle);
+            $this->assertStringContainsString($needle, $visible, 'gift data not visible: '.$needle);
         }
 
         // The stock bank logo has no customer field and stays hidden; no
@@ -435,7 +489,7 @@ class TemplateDataConsistencyTest extends TestCase
 
         $custom = $invitation->fresh()->invitationSettings->custom_settings;
         $coverPhotos = array_map(
-            static fn (string $path): string => asset('storage/' . $path),
+            fn (string $path): string => $this->photoUrl($path),
             $custom['photo_gallery']['cover'],
         );
 
@@ -479,11 +533,11 @@ class TemplateDataConsistencyTest extends TestCase
 
         foreach (['50a93844', '54dafe21', '35335810', '8716a95', 'a7e0da', '1d424bd1', '9ed974b'] as $id) {
             $this->assertNotNull(
-                $this->fidelityXPath($html)->query('//*[@data-id="' . $id . '"]')->item(0),
-                'native gift element missing: ' . $id,
+                $this->fidelityXPath($html)->query('//*[@data-id="'.$id.'"]')->item(0),
+                'native gift element missing: '.$id,
             );
-            $this->assertStringContainsString('data-id="' . $id . '"', $visible, 'native gift element not visible: ' . $id);
-            $this->assertNotContains($id, $hidden, 'native gift element hidden despite customer data: ' . $id);
+            $this->assertStringContainsString('data-id="'.$id.'"', $visible, 'native gift element not visible: '.$id);
+            $this->assertNotContains($id, $hidden, 'native gift element hidden despite customer data: '.$id);
         }
 
         foreach ([
@@ -496,7 +550,7 @@ class TemplateDataConsistencyTest extends TestCase
             'Jalan Kado No. 1',
             'Salin Alamat',
         ] as $needle) {
-            $this->assertStringContainsString($needle, $visible, 'gift data not visible: ' . $needle);
+            $this->assertStringContainsString($needle, $visible, 'gift data not visible: '.$needle);
         }
 
         $this->assertContains('1e1170bb', $hidden);
@@ -515,11 +569,11 @@ class TemplateDataConsistencyTest extends TestCase
 
         $custom = $invitation->fresh()->invitationSettings->custom_settings;
         $coverPhotos = array_map(
-            static fn (string $path): string => asset('storage/' . $path),
+            fn (string $path): string => $this->photoUrl($path),
             $custom['photo_gallery']['cover'],
         );
         $footerPhotos = array_map(
-            static fn (string $path): string => asset('storage/' . $path),
+            fn (string $path): string => $this->photoUrl($path),
             $custom['photo_gallery']['footer'],
         );
 
@@ -560,11 +614,11 @@ class TemplateDataConsistencyTest extends TestCase
             '4d72bbb8', '7a9e4961', '55fdfd25',
         ] as $id) {
             $this->assertNotNull(
-                $this->fidelityXPath($html)->query('//*[@data-id="' . $id . '"]')->item(0),
-                'native gift element missing: ' . $id,
+                $this->fidelityXPath($html)->query('//*[@data-id="'.$id.'"]')->item(0),
+                'native gift element missing: '.$id,
             );
-            $this->assertStringContainsString('data-id="' . $id . '"', $visible, 'native gift element not visible: ' . $id);
-            $this->assertNotContains($id, $hidden, 'native gift element hidden despite customer data: ' . $id);
+            $this->assertStringContainsString('data-id="'.$id.'"', $visible, 'native gift element not visible: '.$id);
+            $this->assertNotContains($id, $hidden, 'native gift element hidden despite customer data: '.$id);
         }
 
         foreach ([
@@ -577,7 +631,7 @@ class TemplateDataConsistencyTest extends TestCase
             'Jalan Kado No. 1',
             'Salin Alamat',
         ] as $needle) {
-            $this->assertStringContainsString($needle, $visible, 'gift data not visible: ' . $needle);
+            $this->assertStringContainsString($needle, $visible, 'gift data not visible: '.$needle);
         }
 
         // The stock bank logo has no customer field to bind to; applyGifts()
@@ -601,7 +655,7 @@ class TemplateDataConsistencyTest extends TestCase
 
         $custom = $invitation->fresh()->invitationSettings->custom_settings;
         $coverPhotos = array_map(
-            static fn (string $path): string => asset('storage/' . $path),
+            fn (string $path): string => $this->photoUrl($path),
             $custom['photo_gallery']['cover'],
         );
 
@@ -637,11 +691,11 @@ class TemplateDataConsistencyTest extends TestCase
             '371ca36', '3c0cb7a', '6da138f', 'a07c3d9',
         ] as $id) {
             $this->assertNotNull(
-                $this->fidelityXPath($html)->query('//*[@data-id="' . $id . '"]')->item(0),
-                'native gift element missing: ' . $id,
+                $this->fidelityXPath($html)->query('//*[@data-id="'.$id.'"]')->item(0),
+                'native gift element missing: '.$id,
             );
-            $this->assertStringContainsString('data-id="' . $id . '"', $visible, 'native gift element not visible: ' . $id);
-            $this->assertNotContains($id, $hidden, 'native gift element hidden despite customer data: ' . $id);
+            $this->assertStringContainsString('data-id="'.$id.'"', $visible, 'native gift element not visible: '.$id);
+            $this->assertNotContains($id, $hidden, 'native gift element hidden despite customer data: '.$id);
         }
 
         foreach ([
@@ -654,13 +708,13 @@ class TemplateDataConsistencyTest extends TestCase
             'Jalan Kado No. 1',
             'Salin Alamat',
         ] as $needle) {
-            $this->assertStringContainsString($needle, $visible, 'gift data not visible: ' . $needle);
+            $this->assertStringContainsString($needle, $visible, 'gift data not visible: '.$needle);
         }
 
         // Only one account was supplied, so the remaining native bank cards
         // stay hidden. Their stock logos have no customer-owned field.
         foreach (['080baa5', '9954c09', '28795dca', '1e7a5042', '3cd4ce6', '2446b53'] as $id) {
-            $this->assertContains($id, $hidden, 'empty bank card or stock logo is visible: ' . $id);
+            $this->assertContains($id, $hidden, 'empty bank card or stock logo is visible: '.$id);
         }
 
         $this->assertStringNotContainsString('id="udgiftpanel"', $html);
@@ -698,8 +752,8 @@ class TemplateDataConsistencyTest extends TestCase
 
             $visibleMarkup = $this->visibleMarkup($html);
             foreach ($sampleWidgetIds[$slug] as $id) {
-                $this->assertStringContainsString('data-id="' . $id . '"', $html, $slug . ': ' . $id);
-                $this->assertStringNotContainsString('data-id="' . $id . '"', $visibleMarkup, $slug . ': ' . $id);
+                $this->assertStringContainsString('data-id="'.$id.'"', $html, $slug.': '.$id);
+                $this->assertStringNotContainsString('data-id="'.$id.'"', $visibleMarkup, $slug.': '.$id);
             }
 
             $this->assertNativeAudioHidden($html, $slug);
@@ -796,7 +850,7 @@ class TemplateDataConsistencyTest extends TestCase
     public function test_activation_requires_complete_customer_information(): void
     {
         $user = $this->customer();
-        $invitation = app(\App\Services\Invitation\InvitationCreationService::class)
+        $invitation = app(InvitationCreationService::class)
             ->create(Template::firstWhere('slug', 'tema1'), $user);
 
         $this->actingAs($user)
@@ -920,8 +974,8 @@ class TemplateDataConsistencyTest extends TestCase
             // reach the public gallery grid.
             for ($index = 0; $index < 9; $index++) {
                 $invitation->galleries()->create([
-                    'image' => 'invitations/' . $invitation->id . '/gallery/customer-' . $index . '.jpg',
-                    'caption' => 'Foto customer ' . $index,
+                    'image' => 'invitations/'.$invitation->id.'/gallery/customer-'.$index.'.jpg',
+                    'caption' => 'Foto customer '.$index,
                     'is_cover' => $index === 8,
                     'sort_order' => $index,
                 ]);
@@ -931,58 +985,58 @@ class TemplateDataConsistencyTest extends TestCase
             $html = (string) $this->getPublic($invitation)->getContent();
             $xpath = $this->xpathFor($html);
 
-            $widget = $xpath->query('//*[@data-id="' . $ids['widget'] . '"]')->item(0);
-            $this->assertNotNull($widget, $slug . ': gallery widget is present');
+            $widget = $xpath->query('//*[@data-id="'.$ids['widget'].'"]')->item(0);
+            $this->assertNotNull($widget, $slug.': gallery widget is present');
 
             $items = $xpath->query(
                 './/*[contains(concat(" ", normalize-space(@class), " "), " e-gallery-item ")]',
                 $widget,
             );
-            $this->assertSame(8, $items->length, $slug . ': exactly eight customer photos');
+            $this->assertSame(8, $items->length, $slug.': exactly eight customer photos');
 
             foreach ($items as $item) {
-                $url = '/storage/invitations/' . $invitation->id . '/gallery/';
+                $url = '/storage/invitations/'.$invitation->id.'/gallery/';
                 $this->assertStringContainsString(
                     $url,
                     $item->getAttribute('href'),
-                    $slug . ': only customer photos are rendered',
+                    $slug.': only customer photos are rendered',
                 );
                 $thumbnail = $xpath->query(
                     './/*[contains(concat(" ", normalize-space(@class), " "), " e-gallery-image ")]',
                     $item,
                 )->item(0);
-                $this->assertNotNull($thumbnail, $slug . ': gallery thumbnail is present');
+                $this->assertNotNull($thumbnail, $slug.': gallery thumbnail is present');
                 $this->assertMatchesRegularExpression(
-                    '~background-image:url\(["\']?[^"\']*' . preg_quote($url, '~') . '~',
+                    '~background-image:url\(["\']?[^"\']*'.preg_quote($url, '~').'~',
                     $thumbnail->getAttribute('style'),
-                    $slug . ': thumbnail uses the uploaded customer photo',
+                    $slug.': thumbnail uses the uploaded customer photo',
                 );
                 $this->assertGreaterThan(
                     0,
                     (int) $thumbnail->getAttribute('data-width'),
-                    $slug . ': image width is available for masonry layout',
+                    $slug.': image width is available for masonry layout',
                 );
                 $this->assertGreaterThan(
                     0,
                     (int) $thumbnail->getAttribute('data-height'),
-                    $slug . ': image height is available for masonry layout',
+                    $slug.': image height is available for masonry layout',
                 );
             }
 
             // The cover is sorted first even when it is the last stored row.
-            $this->assertStringContainsString('Foto customer 8', $html, $slug . ': cover photo');
-            $this->assertStringNotContainsString('Foto customer 7', $html, $slug . ': ninth photo is dropped');
+            $this->assertStringContainsString('Foto customer 8', $html, $slug.': cover photo');
+            $this->assertStringNotContainsString('Foto customer 7', $html, $slug.': ninth photo is dropped');
 
             // Source templates hardcode a `hidden` class on optional sections.
             // With customer photos the section must be visibly revealed.
-            $section = $xpath->query('//section[@data-id="' . $ids['section'] . '"]')->item(0);
-            $this->assertNotNull($section, $slug . ': gallery section is present');
+            $section = $xpath->query('//section[@data-id="'.$ids['section'].'"]')->item(0);
+            $this->assertNotNull($section, $slug.': gallery section is present');
             $classes = preg_split('~\s+~', trim($section->getAttribute('class'))) ?: [];
-            $this->assertNotContains('hidden', $classes, $slug . ': gallery section is revealed');
+            $this->assertNotContains('hidden', $classes, $slug.': gallery section is revealed');
             $this->assertStringNotContainsString(
-                '[data-id="' . $ids['section'] . '"]{display:none!important}',
+                '[data-id="'.$ids['section'].'"]{display:none!important}',
                 $html,
-                $slug . ': gallery section is not hidden',
+                $slug.': gallery section is not hidden',
             );
         }
     }
@@ -992,21 +1046,21 @@ class TemplateDataConsistencyTest extends TestCase
         $widgets = ['45a07475', '1a5fc17a', '313e6f45', '34fc0486', '4be1b556'];
 
         foreach (Template::query()->orderBy('id')->get() as $template) {
-            $response = $this->get('/templates/' . $template->id . '/sample?to=Budi%20Santoso');
+            $response = $this->get('/templates/'.$template->id.'/sample?to=Budi%20Santoso');
             $response->assertOk();
             $html = (string) $response->getContent();
 
             $this->assertMatchesRegularExpression(
                 '~"audio":\{"url":"[^"]+","autoplay":true,"enabled":true\}~',
                 $html,
-                $template->slug . ': demo enables audio autoplay',
+                $template->slug.': demo enables audio autoplay',
             );
             $this->assertStringContainsString('function attemptAutoplay()', $html);
             $this->assertStringContainsString('bindGestureFallback', $html);
 
             $xpath = $this->xpathFor($html);
             foreach ($widgets as $widgetId) {
-                $widget = $xpath->query('//*[@data-id="' . $widgetId . '"]')->item(0);
+                $widget = $xpath->query('//*[@data-id="'.$widgetId.'"]')->item(0);
                 if (! $widget) {
                     continue;
                 }
@@ -1015,8 +1069,8 @@ class TemplateDataConsistencyTest extends TestCase
                     './/*[contains(concat(" ", normalize-space(@class), " "), " e-gallery-item ")]',
                     $widget,
                 );
-                $this->assertGreaterThan(0, $items->length, $template->slug . ': sample gallery has photos');
-                $this->assertLessThanOrEqual(8, $items->length, $template->slug . ': sample gallery is capped at eight');
+                $this->assertGreaterThan(0, $items->length, $template->slug.': sample gallery has photos');
+                $this->assertLessThanOrEqual(8, $items->length, $template->slug.': sample gallery is capped at eight');
             }
         }
     }
@@ -1029,6 +1083,16 @@ class TemplateDataConsistencyTest extends TestCase
             'tema3' => '3c928698',
             'tema4' => '1e1170bb',
             'tema5' => '7fa41008',
+            // The payload uploads cover, footer, gallery and supporting photos
+            // but no couple photo, so each template's sample couple photo
+            // widget must disappear instead of showing the stock couple.
+            'tema6' => '61fba5f5',
+            'tema7' => '78d222cb',
+            'tema8' => '316ff95c',
+            'tema9' => '6140a2e4',
+            // tema10 is the exception: its design has a single couple
+            // portrait instead of one photo per person, so the slot shows the
+            // cover photo rather than disappearing.
         ];
         $injectedMarkers = [
             'data-ud-extra-events', 'data-ud-extra-stories',
@@ -1042,8 +1106,8 @@ class TemplateDataConsistencyTest extends TestCase
             $source = File::get($template->absolutePath());
             $slug = $template->slug;
 
-            $sample = (string) $this->get('/templates/' . $template->id . '/sample?to=Budi%20Santoso')->getContent();
-            $this->assertNativeStructurePreserved($source, $sample, $slug . ' sample');
+            $sample = (string) $this->get('/templates/'.$template->id.'/sample?to=Budi%20Santoso')->getContent();
+            $this->assertNativeStructurePreserved($source, $sample, $slug.' sample');
 
             [, $invitation] = $this->makeInvitation($slug);
             $this->actingAs($invitation->user)
@@ -1052,7 +1116,7 @@ class TemplateDataConsistencyTest extends TestCase
             $this->activate($invitation);
             $html = (string) $this->getPublic($invitation)->getContent();
 
-            $this->assertNativeStructurePreserved($source, $html, $slug . ' public');
+            $this->assertNativeStructurePreserved($source, $html, $slug.' public');
             $this->assertNoInjectedMarkup($source, $html, $injectedMarkers, $slug);
 
             $sourceMarkup = $this->markupWithoutScripts($source);
@@ -1060,21 +1124,39 @@ class TemplateDataConsistencyTest extends TestCase
             $this->assertSame(
                 substr_count($sourceMarkup, 'elementor-gallery__container'),
                 substr_count($renderedMarkup, 'elementor-gallery__container'),
-                $slug . ' empty gallery container must stay in the source',
+                $slug.' empty gallery container must stay in the source',
             );
 
             $config = $this->fidelityConfig($html);
             $hidden = array_merge($config['hiddenIds'] ?? [], $config['hiddenWidgets'] ?? []);
-            $this->assertContains($hiddenSampleIds[$slug], $hidden, $slug . ' sample widget must be hidden');
+
+            if (isset($hiddenSampleIds[$slug])) {
+                $this->assertContains($hiddenSampleIds[$slug], $hidden, $slug.' sample widget must be hidden');
+            }
+
+            // tema10 shows the cover photo in its single couple portrait slot.
+            if ($slug === 'tema10') {
+                $this->assertNotContains('d40c571', $hidden, 'tema10 couple portrait must stay visible');
+                $this->assertStringContainsString(
+                    $this->photoUrl($invitation->fresh()->invitationSettings->custom_settings['photo_gallery']['cover'][0]),
+                    $html,
+                    'tema10 couple portrait uses the cover photo',
+                );
+            }
 
             $this->assertNoVisibleSample($html, self::SAMPLE_MARKERS, $slug);
 
             $visible = $this->visibleMarkup($html);
             foreach (['Siti &amp; Ahmad', 'Budi Santoso', 'Gedung Khusus'] as $needle) {
-                $this->assertStringContainsString($needle, $visible, $slug . ': ' . $needle);
+                $this->assertStringContainsString($needle, $visible, $slug.': '.$needle);
+            }
+            // The customer filled both the quote and its source, so every
+            // template must show them rather than dropping the source line.
+            foreach (['Kutipan khusus.', 'Sumber khusus.'] as $needle) {
+                $this->assertStringContainsString($needle, $visible, $slug.': '.$needle);
             }
             foreach (['Amplop Khusus', '1234567890'] as $needle) {
-                $this->assertStringContainsString($needle, $html, $slug . ': ' . $needle);
+                $this->assertStringContainsString($needle, $html, $slug.': '.$needle);
             }
         }
     }
@@ -1088,7 +1170,7 @@ class TemplateDataConsistencyTest extends TestCase
 
         $invitation->refresh();
         $previewResponse = $this->actingAs($user)
-            ->get(route('invitation.show', $invitation->slug, false) . '?to=Budi%20Santoso');
+            ->get(route('invitation.show', $invitation->slug, false).'?to=Budi%20Santoso');
         $previewResponse->assertOk();
         $preview = (string) $previewResponse->getContent();
 
@@ -1102,12 +1184,12 @@ class TemplateDataConsistencyTest extends TestCase
         ]);
 
         foreach (['Siti &amp; Ahmad', 'Budi Santoso'] as $needle) {
-            $this->assertStringContainsString($needle, $this->visibleMarkup($preview), 'preview: ' . $needle);
-            $this->assertStringContainsString($needle, $this->visibleMarkup($public), 'public: ' . $needle);
+            $this->assertStringContainsString($needle, $this->visibleMarkup($preview), 'preview: '.$needle);
+            $this->assertStringContainsString($needle, $this->visibleMarkup($public), 'public: '.$needle);
         }
         foreach (['Amplop Khusus', '1234567890'] as $needle) {
-            $this->assertStringContainsString($needle, $preview, 'preview: ' . $needle);
-            $this->assertStringContainsString($needle, $public, 'public: ' . $needle);
+            $this->assertStringContainsString($needle, $preview, 'preview: '.$needle);
+            $this->assertStringContainsString($needle, $public, 'public: '.$needle);
         }
     }
 
@@ -1175,9 +1257,9 @@ class TemplateDataConsistencyTest extends TestCase
 
     private function xpathFor(string $html): \DOMXPath
     {
-        $dom = new \DOMDocument();
+        $dom = new \DOMDocument;
         $previous = libxml_use_internal_errors(true);
-        $dom->loadHTML('<?xml encoding="utf-8" ?>' . $html);
+        $dom->loadHTML('<?xml encoding="utf-8" ?>'.$html);
         libxml_clear_errors();
         libxml_use_internal_errors($previous);
 
@@ -1197,8 +1279,8 @@ class TemplateDataConsistencyTest extends TestCase
     {
         return User::create([
             'name' => 'Customer Consistency',
-            'email' => str_replace('@', '-' . uniqid() . '@', $email),
-            'google_id' => 'google-' . $email . '-' . uniqid(),
+            'email' => str_replace('@', '-'.uniqid().'@', $email),
+            'google_id' => 'google-'.$email.'-'.uniqid(),
             'role' => Role::Customer,
             'status' => UserStatus::Active,
         ]);
@@ -1218,7 +1300,7 @@ class TemplateDataConsistencyTest extends TestCase
     {
         $invitation->refresh();
 
-        return $this->get(route('invitation.show', $invitation->slug, false) . '?to=' . rawurlencode('Budi Santoso'));
+        return $this->get(route('invitation.show', $invitation->slug, false).'?to='.rawurlencode('Budi Santoso'));
     }
 
     /** @param array<string, mixed> $overrides */
@@ -1261,6 +1343,20 @@ class TemplateDataConsistencyTest extends TestCase
     }
 
     /** @param array<string, mixed> $overrides */
+    /**
+     * Resolve a stored photo path exactly like InvitationDataService::assetUrl().
+     * Remote disks (Cloudinary) store absolute URLs that must not be prefixed
+     * with the local storage path again.
+     */
+    private function photoUrl(string $path): string
+    {
+        if (str_starts_with($path, 'http') || str_starts_with($path, '/')) {
+            return $path;
+        }
+
+        return asset('storage/'.ltrim($path, '/'));
+    }
+
     private function fullPayload(Invitation $invitation): array
     {
         $music = Music::first();
@@ -1274,7 +1370,7 @@ class TemplateDataConsistencyTest extends TestCase
             'bride' => [
                 'full_name' => 'Siti Aisyah', 'nickname' => 'Siti',
                 'father_name' => 'Bapak Dua', 'mother_name' => 'Ibu Dua',
-                'instagram' => '@siti', 'social_links' => "TikTok|https://tiktok.com/@siti",
+                'instagram' => '@siti', 'social_links' => 'TikTok|https://tiktok.com/@siti',
             ],
             'events' => [[
                 'id' => null,

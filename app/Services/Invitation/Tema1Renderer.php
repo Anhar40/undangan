@@ -93,7 +93,7 @@ class Tema1Renderer extends AbstractTemplateRenderer
         $html = $this->richHeading(
             $html,
             '5bca0080',
-            $families !== '' ? 'Kami Yang Berbahagia,<br>' . $families : '',
+            $families !== '' ? 'Kami Yang Berbahagia,<br>'.$families : '',
         );
 
         return $this->applyCountdown(
@@ -242,6 +242,7 @@ class Tema1Renderer extends AbstractTemplateRenderer
 
             if (! $event) {
                 $ids = array_merge($ids, array_values($slot));
+
                 continue;
             }
 
@@ -264,6 +265,7 @@ class Tema1Renderer extends AbstractTemplateRenderer
 
             if (! $story) {
                 $ids = array_merge($ids, array_values($slot));
+
                 continue;
             }
 

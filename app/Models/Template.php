@@ -27,6 +27,11 @@ class Template extends Model
         'tema3' => 'Thema 39 (tema3)',
         'tema4' => 'Thema 42 (tema4)',
         'tema5' => 'Thema 41 (tema5)',
+        'tema6' => 'Thema 45 (tema6)',
+        'tema7' => 'Thema 46 (tema7)',
+        'tema8' => 'Thema 47 (tema8)',
+        'tema9' => 'Thema 49 (tema9)',
+        'tema10' => 'Thema 48 (tema10)',
     ];
 
     protected $fillable = [
@@ -156,7 +161,9 @@ class Template extends Model
     /** Elementor timestamp countdowns are used by tema1 and tema5. */
     public static function countdownIsTimestamp(string $key): bool
     {
-        return in_array($key, ['tema1', 'tema5'], true);
+        // Elementor numeric countdown widget vs WeddingPress text-based format.
+        // Keep in sync with renderers and template source markup.
+        return in_array($key, ['tema1', 'tema5', 'tema7'], true);
     }
 
     public static function guestLabel(string $key): string

@@ -81,7 +81,7 @@ class InvitationSlugService
             return null;
         }
 
-        $base = $this->normalize($groom . '-dan-' . $bride);
+        $base = $this->normalize($groom.'-dan-'.$bride);
 
         if ($base === '' || in_array($base, config('invitation.reserved_slugs', []), true)) {
             return null;
@@ -163,8 +163,8 @@ class InvitationSlugService
         $candidate = $base;
 
         for ($suffix = 2; ! $this->isAvailable($invitation, $candidate); $suffix++) {
-            $tail = '-' . $suffix;
-            $candidate = rtrim(Str::substr($base, 0, 80 - strlen($tail)), '-') . $tail;
+            $tail = '-'.$suffix;
+            $candidate = rtrim(Str::substr($base, 0, 80 - strlen($tail)), '-').$tail;
         }
 
         return $candidate;

@@ -95,7 +95,7 @@ class Tema3Renderer extends AbstractTemplateRenderer
         $html = $this->richHeading(
             $html,
             '206f9fe3',
-            $families !== '' ? 'Kami Yang Berbahagia,<br>' . $families : '',
+            $families !== '' ? 'Kami Yang Berbahagia,<br>'.$families : '',
         );
         $html = $this->heading($html, '56adced9', $data->coupleLabel());
 
@@ -137,10 +137,10 @@ class Tema3Renderer extends AbstractTemplateRenderer
 
             $location = $this->e($event->locationLabel);
             if (trim((string) $event->description) !== '') {
-                $location .= '<br><br>' . $this->lineBreaks($event->description);
+                $location .= '<br><br>'.$this->lineBreaks($event->description);
             }
             if (trim((string) $event->dressCode) !== '') {
-                $location .= '<br><br>Dress code: ' . $this->e($event->dressCode);
+                $location .= '<br><br>Dress code: '.$this->e($event->dressCode);
             }
 
             $html = $this->richHeading($html, $ids['location'], $location);
@@ -200,12 +200,21 @@ class Tema3Renderer extends AbstractTemplateRenderer
             '15865fca' => $footer ?: $cover,
         ];
 
+        $coverPos = $data->photoPosition('backgrounds', 'cover')
+            ?? $data->photoPosition('photo_gallery', 'cover');
+        $footerPos = $data->photoPosition('backgrounds', 'closing')
+            ?? $data->photoPosition('photo_gallery', 'footer');
         foreach ($eventSlideshows as $id => $urls) {
             if ($urls === []) {
                 continue;
             }
-
-            $html = $this->rewriter->setBackgroundGallery($html, $id, $urls);
+            $pos = $urls === $cover ? $coverPos : $footerPos;
+            if ($urls === ($cover ?: $footer) && $cover !== []) {
+                $pos = $coverPos;
+            } elseif ($urls === ($footer ?: $cover)) {
+                $pos = $footerPos;
+            }
+            $html = $this->rewriter->setBackgroundGallery($html, $id, $urls, $pos, 'backgrounds', $cover !== [] && $urls === $cover ? 'cover' : 'closing');
         }
 
         // The inner cover follows the footer upload, not the opening slideshow.
@@ -213,6 +222,9 @@ class Tema3Renderer extends AbstractTemplateRenderer
             $html,
             '5e2fd3d8',
             $data->photoGallery['footer'] ?? [],
+            $footerPos,
+            'photo_gallery',
+            'footer',
         );
     }
 
@@ -329,6 +341,7 @@ class Tema3Renderer extends AbstractTemplateRenderer
 
             if (! $event) {
                 $ids = array_merge($ids, array_values($slot));
+
                 continue;
             }
 
@@ -351,6 +364,7 @@ class Tema3Renderer extends AbstractTemplateRenderer
 
             if (! $story) {
                 $ids = array_merge($ids, array_values($slot));
+
                 continue;
             }
 

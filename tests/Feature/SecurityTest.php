@@ -104,6 +104,49 @@ class SecurityTest extends TestCase
         $this->assertNotSoftDeleted('invitations', ['id' => $invitation->id]);
     }
 
+    public function test_super_admin_may_only_change_photo_positions(): void
+    {
+        $owner = $this->customer('focal-owner@example.test');
+        $other = $this->customer('focal-other@example.test');
+        $admin = $this->admin();
+        $invitation = $this->createInvitation($owner);
+
+        // "backgrounds" is the one position group without a photo precondition,
+        // so it exercises the write path without extra fixtures.
+        $positions = ['backgrounds' => ['cover' => ['x' => 25.5, 'y' => 70]]];
+
+        // The Super Admin focal editor is the only admin write path.
+        $this->actingAs($admin)
+            ->patchJson(route('invitations.photo-positions.update', $invitation), [
+                'photo_positions' => $positions,
+            ])
+            ->assertOk();
+
+        // Coordinates are normalised to floats and stored as sent.
+        $this->assertEquals(
+            ['backgrounds' => ['cover' => ['x' => 25.5, 'y' => 70.0]]],
+            $invitation->fresh()->invitationSettings->custom_settings['photo_positions'],
+        );
+
+        // The same ability must not open the customer editor or payment.
+        $this->actingAs($admin)
+            ->patch(route('invitations.update', $invitation), ['title' => 'Hijacked'])
+            ->assertForbidden();
+        $this->assertNotSame('Hijacked', $invitation->fresh()->title);
+
+        // Customers and unrelated users still cannot write focal positions.
+        $this->actingAs($owner)
+            ->patchJson(route('invitations.photo-positions.update', $invitation), [
+                'photo_positions' => $positions,
+            ])
+            ->assertForbidden();
+        $this->actingAs($other)
+            ->patchJson(route('invitations.photo-positions.update', $invitation), [
+                'photo_positions' => $positions,
+            ])
+            ->assertForbidden();
+    }
+
     public function test_google_callback_requires_verified_email_before_creating_a_session(): void
     {
         config()->set('services.google.client_id', 'google-client');
@@ -186,14 +229,14 @@ class SecurityTest extends TestCase
         $user = $this->customer('xss-owner@example.test');
         $invitation = $this->createInvitation($user);
 
-        $invitation->update(['title' => 'Undangan ' . $payload]);
-        $invitation->groom()->create(['full_name' => 'Groom ' . $payload]);
+        $invitation->update(['title' => 'Undangan '.$payload]);
+        $invitation->groom()->create(['full_name' => 'Groom '.$payload]);
         $invitation->invitationSettings()->updateOrCreate([], [
-            'custom_settings' => ['invitation_message' => 'Pesan ' . $payload],
+            'custom_settings' => ['invitation_message' => 'Pesan '.$payload],
         ]);
         $this->activate($invitation);
 
-        $this->get(route('invitation.show', $invitation->slug, false) . '?to=' . rawurlencode($payload))
+        $this->get(route('invitation.show', $invitation->slug, false).'?to='.rawurlencode($payload))
             ->assertOk()
             ->assertDontSee($payload, false)
             ->assertSee('&lt;script&gt;window.__XSS_PROBE__=1&lt;/script&gt;', false);
@@ -201,10 +244,10 @@ class SecurityTest extends TestCase
 
     public function test_malformed_slugs_and_sql_like_input_cannot_reach_invitation_queries(): void
     {
-        $this->get('/u/' . rawurlencode("' OR 1=1 --"))->assertNotFound();
-        $this->get('/u/' . rawurlencode('<script>alert(1)</script>'))->assertNotFound();
+        $this->get('/u/'.rawurlencode("' OR 1=1 --"))->assertNotFound();
+        $this->get('/u/'.rawurlencode('<script>alert(1)</script>'))->assertNotFound();
 
-        $this->post('/u/' . rawurlencode("' OR 1=1 --") . '/greetings', [
+        $this->post('/u/'.rawurlencode("' OR 1=1 --").'/greetings', [
             'name' => 'Penyusup',
             'message' => 'Seharusnya tidak sampai.',
         ])->assertNotFound();
@@ -239,8 +282,8 @@ class SecurityTest extends TestCase
 
         for ($i = 0; $i < 20; $i++) {
             $this->post($url, [
-                'name' => 'Tamu ' . $i,
-                'message' => 'Ucapan ke-' . $i,
+                'name' => 'Tamu '.$i,
+                'message' => 'Ucapan ke-'.$i,
             ])->assertRedirect();
         }
 
@@ -268,7 +311,7 @@ class SecurityTest extends TestCase
             ])
             ->assertSessionHasErrors('photos.groom');
 
-        $this->assertSame([], Storage::disk('public')->allFiles('invitations/' . $invitation->id));
+        $this->assertSame([], Storage::disk('public')->allFiles('invitations/'.$invitation->id));
     }
 
     public function test_midtrans_server_key_is_never_rendered_to_the_browser(): void
@@ -316,11 +359,11 @@ class SecurityTest extends TestCase
         $this->activate($invitation);
 
         $this->get(route('share.index', [
-            'uri' => 'https://evil.example/u/' . $invitation->slug,
+            'uri' => 'https://evil.example/u/'.$invitation->slug,
         ]))->assertNotFound();
 
         $this->get(route('share.index', [
-            'uri' => '//evil.example/u/' . $invitation->slug,
+            'uri' => '//evil.example/u/'.$invitation->slug,
         ]))->assertNotFound();
 
         $this->get(route('share.index', ['uri' => $invitation->publicUrl()]))
@@ -408,7 +451,7 @@ class SecurityTest extends TestCase
         config()->set('services.google.client_id', 'google-client');
         config()->set('services.google.client_secret', 'google-secret');
 
-        $googleUser = (new SocialiteUser())->map($attributes);
+        $googleUser = (new SocialiteUser)->map($attributes);
         $provider = \Mockery::mock();
         $provider->shouldReceive('user')->once()->andReturn($googleUser);
 
@@ -420,7 +463,7 @@ class SecurityTest extends TestCase
         return User::create([
             'name' => 'Customer Security',
             'email' => $email,
-            'google_id' => 'google-' . $email,
+            'google_id' => 'google-'.$email,
             'role' => Role::Customer,
             'status' => UserStatus::Active,
         ]);
@@ -487,7 +530,7 @@ class SecurityTest extends TestCase
             'gross_amount' => $grossAmount,
             'transaction_status' => $status,
             'transaction_time' => now()->toIso8601String(),
-            'transaction_id' => 'midtrans-security-' . $transaction->id,
+            'transaction_id' => 'midtrans-security-'.$transaction->id,
             'payment_type' => 'qris',
         ];
 

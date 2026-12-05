@@ -44,10 +44,14 @@ class Tema4Renderer extends AbstractTemplateRenderer
 
         if ($this->hasSupportingPhotos($data)) {
             foreach (['200aee0e', '5bcef27b'] as $index => $id) {
+                $photoIndex = $index % count($data->supportingPhotos);
                 $html = $this->rewriter->setImageSource(
                     $html,
                     $id,
-                    $data->supportingPhotos[$index % count($data->supportingPhotos)] ?? null,
+                    $data->supportingPhotos[$photoIndex] ?? null,
+                    $data->photoPosition('supporting', $photoIndex),
+                    'supporting',
+                    $photoIndex,
                 );
             }
         }
@@ -92,7 +96,7 @@ class Tema4Renderer extends AbstractTemplateRenderer
         $html = $this->richHeading(
             $html,
             '6beac9b3',
-            $families !== '' ? 'Kami Yang Berbahagia,<br>' . $families : '',
+            $families !== '' ? 'Kami Yang Berbahagia,<br>'.$families : '',
         );
         $html = $this->heading($html, '58e67324', $data->coupleLabel());
 
@@ -134,10 +138,10 @@ class Tema4Renderer extends AbstractTemplateRenderer
 
             $location = $this->e($event->locationLabel);
             if (trim((string) $event->description) !== '') {
-                $location .= '<br><br>' . $this->lineBreaks($event->description);
+                $location .= '<br><br>'.$this->lineBreaks($event->description);
             }
             if (trim((string) $event->dressCode) !== '') {
-                $location .= '<br><br>Dress code: ' . $this->e($event->dressCode);
+                $location .= '<br><br>Dress code: '.$this->e($event->dressCode);
             }
 
             $html = $this->richHeading($html, $ids['location'], $location);
@@ -193,18 +197,26 @@ class Tema4Renderer extends AbstractTemplateRenderer
         // invitations, so refill the existing settings from Foto Sampul/Cover.
         // The two sibling columns (565f4543, 3d6059f4) are intentionally empty
         // in the template and must stay empty.
+        $coverPos = $data->photoPosition('backgrounds', 'cover')
+            ?? $data->photoPosition('photo_gallery', 'cover');
+        $footerPos = $data->photoPosition('backgrounds', 'closing')
+            ?? $data->photoPosition('photo_gallery', 'footer');
+        $eventPos = $cover !== [] ? $coverPos : $footerPos;
         foreach (['528b3f36', '5e892ecd', '5204381e'] as $id) {
             if ($eventPhotos === []) {
                 continue;
             }
 
-            $html = $this->rewriter->setBackgroundGallery($html, $id, $eventPhotos);
+            $html = $this->rewriter->setBackgroundGallery($html, $id, $eventPhotos, $eventPos, 'backgrounds', $cover !== [] ? 'cover' : 'closing');
         }
 
         return $this->rewriter->setBackgroundGallery(
             $html,
             'b86eaa9',
             $data->photoGallery['footer'] ?? [],
+            $footerPos,
+            'photo_gallery',
+            'footer',
         );
     }
 
@@ -320,6 +332,7 @@ class Tema4Renderer extends AbstractTemplateRenderer
 
             if (! $event) {
                 $ids = array_merge($ids, array_values($slot));
+
                 continue;
             }
 
@@ -342,6 +355,7 @@ class Tema4Renderer extends AbstractTemplateRenderer
 
             if (! $story) {
                 $ids = array_merge($ids, array_values($slot));
+
                 continue;
             }
 

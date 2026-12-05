@@ -29,7 +29,7 @@ class InvitationController extends Controller
 
             $query = $request->getQueryString();
             $target = route('invitation.show', $redirect->invitation->slug)
-                . ($query ? '?' . $query : '');
+                .($query ? '?'.$query : '');
 
             return redirect()->to($target, 301);
         }
@@ -67,12 +67,14 @@ class InvitationController extends Controller
                 'expired_message' => $expiredMessage,
                 'activation_url' => route('invitations.activation', $invitation),
                 'dashboard_url' => route('dashboard'),
-                'price' => 'Rp' . number_format((int) $invitation->price, 0, ',', '.'),
+                'price' => 'Rp'.number_format((int) $invitation->price, 0, ',', '.'),
                 'remaining_seconds' => $remainingSeconds,
                 'remaining_label' => gmdate('H:i:s', $remainingSeconds),
                 'expired' => $expired,
             ];
         }
+
+        $adminEdit = $user?->isSuperAdmin() === true;
 
         $html = $renderer->renderInvitation(
             $invitation,
@@ -81,6 +83,7 @@ class InvitationController extends Controller
             csrfToken: csrf_token(),
             publicStatus: is_string($publicStatus) ? $publicStatus : null,
             activationPrompt: $activationPrompt,
+            adminEdit: $adminEdit,
         );
 
         return response($html, 200, [

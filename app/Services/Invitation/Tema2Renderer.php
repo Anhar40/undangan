@@ -119,7 +119,7 @@ class Tema2Renderer extends AbstractTemplateRenderer
         $html = $this->richHeading(
             $html,
             '74116615',
-            $families !== '' ? 'Kami Yang Berbahagia,<br>' . $families : '',
+            $families !== '' ? 'Kami Yang Berbahagia,<br>'.$families : '',
         );
         $html = $this->heading($html, '5a5b4f7e', $data->coupleLabel());
 
@@ -192,10 +192,17 @@ class Tema2Renderer extends AbstractTemplateRenderer
         // stock photo in the source. clearSampleBackgrounds() empties it on real
         // invitations, so refill that existing setting from Foto Sampul/Cover.
         if ($cover !== [] || $footer !== []) {
+            $coverPos = $data->photoPosition('backgrounds', 'cover')
+                ?? $data->photoPosition('photo_gallery', 'cover');
+            $footerPos = $data->photoPosition('backgrounds', 'closing')
+                ?? $data->photoPosition('photo_gallery', 'footer');
             $html = $this->rewriter->setBackgroundGallery(
                 $html,
                 '17b7bb78',
                 $cover ?: $footer,
+                $cover !== [] ? $coverPos : $footerPos,
+                'backgrounds',
+                $cover !== [] ? 'cover' : 'closing',
             );
         }
 
@@ -203,6 +210,10 @@ class Tema2Renderer extends AbstractTemplateRenderer
             $html,
             '5e3f969e',
             $data->photoGallery['footer'] ?? [],
+            $data->photoPosition('backgrounds', 'closing')
+                ?? $data->photoPosition('photo_gallery', 'footer'),
+            'photo_gallery',
+            'footer',
         );
     }
 
@@ -325,6 +336,7 @@ class Tema2Renderer extends AbstractTemplateRenderer
 
             if (! $event) {
                 $ids = array_merge($ids, array_values($slot));
+
                 continue;
             }
 
@@ -347,6 +359,7 @@ class Tema2Renderer extends AbstractTemplateRenderer
 
             if (! $story) {
                 $ids = array_merge($ids, array_values($slot));
+
                 continue;
             }
 

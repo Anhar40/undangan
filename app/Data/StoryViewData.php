@@ -9,6 +9,6 @@ final readonly class StoryViewData
         public string $description,
         public ?string $image,
         public ?string $storyDate = null,
-    ) {
-    }
+        public ?int $id = null,
+    ) {}
 }

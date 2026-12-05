@@ -3,6 +3,8 @@
 namespace App\Services\Invitation;
 
 use App\Data\EventViewData;
+use App\Data\GalleryViewData;
+use App\Data\GiftAccountViewData;
 use App\Data\InvitationViewData;
 use App\Data\PersonViewData;
 use App\Data\StoryViewData;
@@ -61,6 +63,20 @@ abstract class AbstractTemplateRenderer
      */
     abstract protected function removedWidgetIds(InvitationViewData $data): array;
 
+    /**
+     * Elementor data-ids whose photo background lives only in the template's
+     * generated stylesheet. Elementor keeps CSS backgrounds out of
+     * data-settings, so they cannot be rewritten in the HTML markup and are
+     * overridden with a scoped style block instead. Decorative patterns are
+     * intentionally absent: only real photo slots belong here.
+     *
+     * @return array<string, string> background slot => element data-id
+     */
+    protected function cssBackgroundIds(): array
+    {
+        return [];
+    }
+
     public function render(string $source, InvitationViewData $data): string
     {
         $html = $this->rewriter->prepare($source);
@@ -76,12 +92,218 @@ abstract class AbstractTemplateRenderer
             $this->emptyWidgetIds($data),
         );
 
-        return $this->rewriter->finalize(
+        $html = $this->rewriter->finalize(
             $html,
             $data,
             $this->hiddenIds($data),
             $hiddenWidgets,
         );
+
+        return $this->applyCssBackgrounds($html, $data);
+    }
+
+    /**
+     * Override the template's own CSS photo backgrounds with customer photos.
+     * Slots the customer left empty lose the stock photo entirely so a real
+     * invitation never shows the template couple.
+     */
+    private function applyCssBackgrounds(string $html, InvitationViewData $data): string
+    {
+        $slots = $this->cssBackgroundIds();
+
+        if ($slots === [] || $data->sample) {
+            return $html;
+        }
+
+        $css = '';
+
+        foreach ($slots as $slot => $id) {
+            $safeId = preg_replace('/[^a-zA-Z0-9_-]/', '', (string) $id) ?? '';
+
+            if ($safeId === '') {
+                continue;
+            }
+
+            $photos = $this->cssBackgroundPhotos($data, (string) $slot);
+            // The template pairs two different photos: "cover" is the blurred
+            // ambient backdrop and "cover_inner" the sharp framed portrait.
+            // Reusing the first photo for both flattens that layered look, so
+            // the inner slot takes the second upload when there is one.
+            $url = (string) $slot === 'cover_inner'
+                ? ($photos[1] ?? $photos[0] ?? null)
+                : ($photos[0] ?? null);
+            $position = $this->cssBackgroundPosition($data->photoPosition('backgrounds', (string) $slot));
+            $image = $url !== null ? 'url("'.$this->e($url).'")' : 'none';
+
+            // Reuse the template's own selector instead of inventing one. The
+            // stock stylesheet decides which element carries the photo (the
+            // element, its .elementor-widget-wrap, or its
+            // .elementor-background-overlay); overriding exactly that element
+            // swaps the image and leaves the design untouched.
+            $selectors = $this->templateBackgroundSelectors($safeId);
+
+            if ($selectors === []) {
+                // No mirrored stylesheet (an admin upload, for instance): fall
+                // back to the element-level override the templates used before.
+                $base = 'body .elementor-element.elementor-element-'.$safeId;
+                $selectors = [
+                    $base,
+                    $base.' > .elementor-motion-effects-container > .elementor-motion-effects-layer',
+                ];
+            }
+
+            // Only the image and its focal point change; size, repeat and any
+            // overlay treatment stay exactly as the template authored them.
+            $css .= implode(',', $selectors)
+                .'{background-image:'.$image.'!important'
+                .';background-position:'.$position.'!important}';
+        }
+
+        return $this->rewriter->appendHeadStyle($html, $css);
+    }
+
+    /**
+     * Selectors the template's own stylesheet uses to paint a photo background
+     * on one element. Extracting them keeps the design identical: the override
+     * hits the same element with the same layout, only the URL differs.
+     *
+     * Gradient rules are skipped on purpose. Elementor also declares
+     * `background-image:linear-gradient(...)` for decorative overlays, and
+     * replacing one of those with a photo would destroy the design.
+     *
+     * @return array<int, string>
+     */
+    private function templateBackgroundSelectors(string $id): array
+    {
+        $css = $this->templateStyleSheet();
+
+        if ($css === '') {
+            return [];
+        }
+
+        $selectors = [];
+
+        if (preg_match_all('~([^{}]+)\{([^{}]*)\}~', $css, $rules, PREG_SET_ORDER)) {
+            foreach ($rules as $rule) {
+                $selector = trim(preg_replace('~/\*.*?\*/~s', '', $rule[1]) ?? '');
+
+                if ($selector === '' || ! str_contains($selector, $id)) {
+                    continue;
+                }
+
+                if (! str_contains($rule[2], 'background-image:url(')) {
+                    continue;
+                }
+
+                foreach (explode(',', $selector) as $part) {
+                    $part = trim($part);
+
+                    if ($part !== '') {
+                        // `body` only raises specificity so the override wins;
+                        // it targets the very same element.
+                        $selectors[] = 'body '.$part;
+                    }
+                }
+            }
+        }
+
+        return array_values(array_unique($selectors));
+    }
+
+    /** The mirrored Elementor stylesheet for this template, if it exists. */
+    private function templateStyleSheet(): string
+    {
+        static $cache = [];
+
+        $key = $this->key();
+
+        if (array_key_exists($key, $cache)) {
+            return $cache[$key];
+        }
+
+        $css = '';
+        $dir = public_path('assets/templates/'.$key.'/wp-content/uploads/elementor/css');
+
+        foreach (is_dir($dir) ? (glob($dir.'/*.css') ?: []) : [] as $file) {
+            $contents = @file_get_contents($file);
+
+            if (is_string($contents)) {
+                $css .= $contents;
+            }
+        }
+
+        return $cache[$key] = $css;
+    }
+
+    private function cssBackgroundPosition(?array $focal): string
+    {
+        if ($focal === null) {
+            return 'center center';
+        }
+
+        $x = rtrim(rtrim(number_format((float) $focal['x'], 2, '.', ''), '0'), '.');
+        $y = rtrim(rtrim(number_format((float) $focal['y'], 2, '.', ''), '0'), '.');
+
+        return $x.'% '.$y.'%';
+    }
+
+    /**
+     * Resolve the customer photos for one CSS background slot. A slot without
+     * its own upload falls back to the closest customer-owned set so the
+     * section keeps a photo instead of showing the template couple.
+     *
+     * @return array<int, string>
+     */
+    private function cssBackgroundPhotos(InvitationViewData $data, string $slot): array
+    {
+        $photos = $this->photoUrls($data->backgrounds[$slot] ?? []);
+
+        if ($photos !== []) {
+            return $photos;
+        }
+
+        $cover = $this->photoUrls($data->backgrounds['cover'] ?? $data->photoGallery['cover'] ?? []);
+        $supporting = $this->photoUrls($data->supportingPhotos);
+        $galleries = array_values(array_filter(array_map(
+            static fn (GalleryViewData $photo): string => trim($photo->url),
+            $data->galleries,
+        )));
+
+        return match ($slot) {
+            'cover', 'cover_inner', 'countdown' => $cover !== [] ? $cover : $galleries,
+            'closing' => $cover !== [] ? $cover : $galleries,
+            'groom' => $supporting !== [] ? [$supporting[0]] : $galleries,
+            'bride' => $supporting !== [] ? [$supporting[count($supporting) - 1]] : $galleries,
+            'event_1' => $supporting !== [] ? $supporting : $galleries,
+            'event_2' => $supporting !== [] ? array_reverse($supporting) : $galleries,
+            'gallery' => $galleries !== [] ? $galleries : $supporting,
+            'story' => $this->storyPhotoUrls($data) !== [] ? $this->storyPhotoUrls($data) : $supporting,
+            'gift' => $supporting !== [] ? $supporting : $galleries,
+            default => [],
+        };
+    }
+
+    /**
+     * @param  array<int, string|null>  $paths
+     * @return array<int, string>
+     */
+    private function photoUrls(array $paths): array
+    {
+        return array_values(array_filter(array_map(
+            static fn ($path): string => is_string($path) ? trim($path) : '',
+            $paths,
+        ), static fn (string $path): bool => $path !== ''));
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function storyPhotoUrls(InvitationViewData $data): array
+    {
+        return array_values(array_filter(array_map(
+            static fn (StoryViewData $story): string => trim((string) $story->image),
+            $data->stories,
+        )));
     }
 
     protected function e(?string $value): string
@@ -131,12 +353,88 @@ abstract class AbstractTemplateRenderer
 
     protected function longDate(EventViewData $event): string
     {
-        return ucfirst($event->dayName) . ', ' . $event->day . ' ' . $event->month . ' ' . $event->year;
+        return ucfirst($event->dayName).', '.$event->day.' '.$event->month.' '.$event->year;
     }
 
     protected function stackedDate(EventViewData $event): string
     {
-        return ucfirst($event->dayName) . '<br>' . $event->month . '<br>' . $event->year;
+        return ucfirst($event->dayName).'<br>'.$event->month.'<br>'.$event->year;
+    }
+
+    /**
+     * Gift address can live on the invitation or on one of the gift accounts
+     * (older/sample data stores it per account). Both are accepted.
+     */
+    protected function giftAddress(InvitationViewData $data): ?string
+    {
+        $address = trim((string) $data->giftAddress);
+
+        if ($address !== '') {
+            return $address;
+        }
+
+        foreach ($data->giftAccounts as $account) {
+            $candidate = trim((string) $account->giftAddress);
+
+            if ($candidate !== '') {
+                return $candidate;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * EventViewData carries the venue name and address as one newline-delimited
+     * label. Templates that render both separately need the first line only.
+     */
+    protected function locationName(EventViewData $event): string
+    {
+        $name = preg_split('/\R/', trim($event->locationLabel))[0] ?? '';
+
+        return trim((string) $name);
+    }
+
+    /** Pull an HH:MM clock time out of free-form labels such as "Pukul 08.00 WIB". */
+    protected function clockTime(?string $label): ?string
+    {
+        if ($label === null || ! preg_match('/\b(\d{1,2})[.:](\d{2})\b/', $label, $matches)) {
+            return null;
+        }
+
+        $hour = (int) $matches[1];
+        $minute = (int) $matches[2];
+
+        return $hour < 24 && $minute < 60 ? sprintf('%02d:%02d', $hour, $minute) : null;
+    }
+
+    /** Google Calendar link for the primary event ("Save the Date" button). */
+    protected function googleCalendarUrl(InvitationViewData $data): ?string
+    {
+        $event = $data->primaryEvent();
+        if (! $event) {
+            return null;
+        }
+
+        $timezone = $event->timezone ?: 'Asia/Jakarta';
+        $startTime = $this->clockTime($event->timeLabel) ?? '08:00';
+        $endTime = $this->clockTime((string) $event->endTime) ?? '11:00';
+        $start = Carbon::parse($event->date.' '.$startTime, $timezone);
+        $end = Carbon::parse($event->date.' '.$endTime, $timezone);
+        if ($end->lessThanOrEqualTo($start)) {
+            $end = $start->copy()->addHours(2);
+        }
+        $start = $start->utc()->format('Ymd\THis\Z');
+        $end = $end->utc()->format('Ymd\THis\Z');
+        $query = http_build_query([
+            'action' => 'TEMPLATE',
+            'text' => $data->coupleLabel(),
+            'details' => $event->title,
+            'location' => trim($event->locationLabel),
+            'dates' => $start.'/'.$end,
+        ], '', '&', PHP_QUERY_RFC3986);
+
+        return 'https://www.google.com/calendar/render?'.$query;
     }
 
     protected function parentsLine(PersonViewData $person, bool $rich = false): string
@@ -144,13 +442,13 @@ abstract class AbstractTemplateRenderer
         $label = str_replace(' pertama', '', $person->parentsLabel);
         $parts = array_filter([$person->fatherName, $person->motherName], fn ($name) => trim($name) !== '');
         $parents = implode(' dan ', $parts);
-        $plain = $label . ' ' . $parents;
+        $plain = $label.' '.$parents;
 
         if (! $rich) {
             return $plain;
         }
 
-        return '<b>' . $this->e($label) . '<br></b> ' . $this->e($parents);
+        return '<b>'.$this->e($label).'<br></b> '.$this->e($parents);
     }
 
     protected function personIsEmpty(PersonViewData $person): bool
@@ -168,11 +466,19 @@ abstract class AbstractTemplateRenderer
         return trim($person->fatherName) === '' && trim($person->motherName) === '';
     }
 
+    /** First letter of the partner's display name, used by story/hero monograms. */
+    protected function initial(PersonViewData $person): string
+    {
+        $name = trim($person->displayName());
+
+        return $name === '' ? '' : mb_strtoupper(mb_substr($name, 0, 1));
+    }
+
     protected function instagramUrl(?string $instagram): ?string
     {
         $handle = ltrim(trim($instagram ?: ''), '@');
 
-        return $handle !== '' ? 'https://instagram.com/' . $handle : null;
+        return $handle !== '' ? 'https://instagram.com/'.$handle : null;
     }
 
     protected function applyCover(
@@ -194,7 +500,7 @@ abstract class AbstractTemplateRenderer
         // widgets and renders the source itself. Never write the source twice.
         $quote = $this->e($data->quote);
         if ($quoteWithSource && trim($data->quoteSource) !== '') {
-            $quote .= '<br><br>' . $this->e($data->quoteSource);
+            $quote .= '<br><br>'.$this->e($data->quoteSource);
         }
         $html = $this->richHeading($html, $quoteId, $quote);
 
@@ -291,15 +597,18 @@ abstract class AbstractTemplateRenderer
         }
 
         [$first, $second] = $data->orderedPeople();
+        $firstRole = $data->coupleOrder()->isMaleFirst() ? 'groom' : 'bride';
+        $secondRole = $firstRole === 'groom' ? 'bride' : 'groom';
 
-        foreach ([[$ids[0], $first], [$ids[1], $second]] as [$id, $person]) {
+        foreach ([[$ids[0], $first, $firstRole], [$ids[1], $second, $secondRole]] as [$id, $person, $role]) {
             if (! $person->photo) {
                 continue;
             }
 
+            $pos = $data->photoPosition($role);
             $html = $type === 'background'
-                ? $this->rewriter->setBackgroundGallery($html, $id, [$person->photo])
-                : $this->rewriter->setImageSource($html, $id, $person->photo);
+                ? $this->rewriter->setBackgroundGallery($html, $id, [$person->photo], $pos, $role, null)
+                : $this->rewriter->setImageSource($html, $id, $person->photo, $pos, $role, null);
         }
 
         return $html;
@@ -328,14 +637,14 @@ abstract class AbstractTemplateRenderer
             }
 
             $location = ($ids['location_prefix'] ?? 'Lokasi Acara :')
-                . '<br>' . $this->e($event->locationLabel);
+                .'<br>'.$this->e($event->locationLabel);
 
             if (trim((string) $event->description) !== '') {
-                $location .= '<br><br>' . $this->lineBreaks($event->description);
+                $location .= '<br><br>'.$this->lineBreaks($event->description);
             }
 
             if (trim((string) $event->dressCode) !== '') {
-                $location .= '<br><br>Dress code: ' . $this->e($event->dressCode);
+                $location .= '<br><br>Dress code: '.$this->e($event->dressCode);
             }
 
             $html = $this->richHeading($html, $ids['location'], $location);
@@ -359,7 +668,7 @@ abstract class AbstractTemplateRenderer
             return $event->month;
         }
 
-        return $event->month . ' ' . $event->year;
+        return $event->month.' '.$event->year;
     }
 
     /**
@@ -374,12 +683,13 @@ abstract class AbstractTemplateRenderer
                 continue;
             }
 
-            $title = trim($story->storyDate . ' — ' . $story->title, ' —');
+            $title = trim($story->storyDate.' — '.$story->title, ' —');
             $html = $this->heading($html, $ids['title'], $title);
             $html = $this->heading($html, $ids['description'], $story->description);
 
             if (isset($ids['image'])) {
-                $html = $this->rewriter->setImageSource($html, $ids['image'], $story->image);
+                $pos = $data->photoPosition('stories', $story->id);
+                $html = $this->rewriter->setImageSource($html, $ids['image'], $story->image, $pos, 'stories', $story->id);
             }
         }
 
@@ -397,17 +707,20 @@ abstract class AbstractTemplateRenderer
         foreach ($photos as $photo) {
             $url = $this->e($photo->url);
             $caption = $this->e($photo->caption);
+            $pos = $data->photoPosition('galleries', $photo->id);
+            $bgPos = $pos ? 'background-position:'.$pos['x'].'% '.$pos['y'].'%;' : 'background-position:center center;';
+            $focalAttr = $photo->id ? ' data-focal-group="galleries" data-focal-key="'.$this->e((string) $photo->id).'"' : '';
             $items .= '<a class="e-gallery-item elementor-gallery-item elementor-animated-content"'
-                . ' href="' . $url . '" data-elementor-open-lightbox="yes"'
-                . ' data-elementor-lightbox-slideshow="' . $this->e($slideshowId) . '"'
-                . ' data-elementor-lightbox-title="' . $caption . '">'
-                . '<div class="e-gallery-image elementor-gallery-item__image e-gallery-image-loaded"'
-                . ' data-thumbnail="' . $url . '"'
-                . ' data-width="' . (int) $photo->width . '" data-height="' . (int) $photo->height . '"'
-                . ' aria-label="' . $caption . '" role="img"'
-                . ' style="background-image:url(&quot;' . $url . '&quot;)"></div>'
-                . '<div class="elementor-gallery-item__overlay"></div>'
-                . '</a>';
+                .' href="'.$url.'" data-elementor-open-lightbox="yes"'
+                .' data-elementor-lightbox-slideshow="'.$this->e($slideshowId).'"'
+                .' data-elementor-lightbox-title="'.$caption.'">'
+                .'<div class="e-gallery-image elementor-gallery-item__image e-gallery-image-loaded"'
+                .' data-thumbnail="'.$url.'"'
+                .' data-width="'.(int) $photo->width.'" data-height="'.(int) $photo->height.'"'
+                .' aria-label="'.$caption.'" role="img"'.$focalAttr
+                .' style="background-image:url(&quot;'.$url.'&quot;);'.$bgPos.'background-size:cover;"></div>'
+                .'<div class="elementor-gallery-item__overlay"></div>'
+                .'</a>';
         }
 
         $html = $this->rewriter->replaceGalleryContainer($html, $items);
@@ -454,10 +767,19 @@ abstract class AbstractTemplateRenderer
             return $html;
         }
 
-        $html = $this->rewriter->setCarouselImages($html, $carouselId, $urls);
+        $positions = [];
+        foreach ($urls as $i => $_url) {
+            $pos = $data->photoPosition('supporting', $i);
+            if ($pos !== null) {
+                $positions[$i] = $pos;
+            }
+        }
+        $html = $this->rewriter->setCarouselImages($html, $carouselId, $urls, $positions, 'supporting');
 
         foreach ($imageIds as $index => $id) {
-            $html = $this->rewriter->setImageSource($html, $id, $urls[$index % count($urls)]);
+            $photoIndex = $index % count($urls);
+            $pos = $data->photoPosition('supporting', $photoIndex);
+            $html = $this->rewriter->setImageSource($html, $id, $urls[$photoIndex], $pos, 'supporting', $photoIndex);
         }
 
         return $html;
@@ -469,7 +791,7 @@ abstract class AbstractTemplateRenderer
      * template because that would replace the original design.
      *
      * @param  array<int, array<string, array<int, string>|string>>  $slots
-     * @param  array<int, \App\Data\GiftAccountViewData>|null  $accounts  Override the slot order when a template uses a native address block.
+     * @param  array<int, GiftAccountViewData>|null  $accounts  Override the slot order when a template uses a native address block.
      */
     protected function applyGifts(
         string $html,
@@ -546,7 +868,7 @@ abstract class AbstractTemplateRenderer
         // A callback keeps backslashes and $1 in customer data literal.
         return preg_replace_callback(
             $attributePattern,
-            static fn (array $matches): string => ($matches[1] ?? '') . $target . ($matches[2] ?? ''),
+            static fn (array $matches): string => ($matches[1] ?? '').$target.($matches[2] ?? ''),
             $html,
         ) ?? $html;
     }
@@ -570,7 +892,8 @@ abstract class AbstractTemplateRenderer
 
             // A missing slot stays empty. Couple photos and stock template
             // images are never reused as decorative backgrounds.
-            $html = $this->rewriter->setBackgroundGallery($html, $id, $urls);
+            $pos = $data->photoPosition('backgrounds', $slot);
+            $html = $this->rewriter->setBackgroundGallery($html, $id, $urls, $pos, 'backgrounds', $slot);
         }
 
         return $html;
@@ -590,39 +913,39 @@ abstract class AbstractTemplateRenderer
     {
         $action = $this->e($data->endpoints['greeting'] ?? '#');
         $token = $data->csrfToken
-            ? '<input type="hidden" name="_token" value="' . $this->e($data->csrfToken) . '">'
+            ? '<input type="hidden" name="_token" value="'.$this->e($data->csrfToken).'">'
             : '';
         $guestName = $data->guestName === 'Nama Tamu' ? '' : $data->guestName;
 
         $options = '<option value="">Konfirmasi Kehadiran</option>'
-            . '<option value="HADIR">Hadir</option>'
-            . '<option value="AKAN_HADIR">Akan Hadir</option>'
-            . '<option value="TIDAK_HADIR">Tidak Hadir</option>';
+            .'<option value="HADIR">Hadir</option>'
+            .'<option value="AKAN_HADIR">Akan Hadir</option>'
+            .'<option value="TIDAK_HADIR">Tidak Hadir</option>';
 
         // Replace the WordPress form wholesale so labels, names, autocomplete
         // and the spam honeypot are explicit instead of relying on dead WP JS.
         $form = '<form id="post-guestbook-box" class="ud-guestbook-form"'
-            . ' method="post" action="' . $action . '" aria-label="Form ucapan dan doa">'
-            . $token
-            . '<div class="guestbook-label"><label class="" for="ud-guestbook-name">Nama</label></div>'
-            . '<input id="ud-guestbook-name" class="form-control" type="text" name="name"'
-            . ' placeholder="Isikan Nama Anda" value="' . $this->e($guestName) . '"'
-            . ' autocomplete="name" required>'
-            . '<div class="guestbook-label"><label class="" for="ud-guestbook-message">Pesan</label></div>'
-            . '<textarea id="ud-guestbook-message" class="form-control" rows="3" name="message"'
-            . ' placeholder="Berikan Ucapan Dan Doa Restu" required></textarea>'
-            . '<div class="guestbook-label"><label class="" for="ud-guestbook-attendance">Konfirmasi Kehadiran</label></div>'
-            . '<select id="ud-guestbook-attendance" class="form-control" name="attendance" required>'
-            . $options . '</select>'
-            . '<div class="ud-honeypot" aria-hidden="true">'
-            . '<label for="ud-guestbook-website">Jangan isi kolom ini</label>'
-            . '<input id="ud-guestbook-website" type="text" name="website" tabindex="-1" autocomplete="off">'
-            . '</div>'
-            . '<div class="elementor-button-wrapper">'
-            . '<button type="submit" class="elementor-button-link elementor-button elementor-size-sm">'
-            . '<span class="elementor-button-text">Kirimkan Ucapan</span>'
-            . '</button></div>'
-            . '</form>';
+            .' method="post" action="'.$action.'" aria-label="Form ucapan dan doa">'
+            .$token
+            .'<div class="guestbook-label"><label class="" for="ud-guestbook-name">Nama</label></div>'
+            .'<input id="ud-guestbook-name" class="form-control" type="text" name="name"'
+            .' placeholder="Isikan Nama Anda" value="'.$this->e($guestName).'"'
+            .' autocomplete="name" required>'
+            .'<div class="guestbook-label"><label class="" for="ud-guestbook-message">Pesan</label></div>'
+            .'<textarea id="ud-guestbook-message" class="form-control" rows="3" name="message"'
+            .' placeholder="Berikan Ucapan Dan Doa Restu" required></textarea>'
+            .'<div class="guestbook-label"><label class="" for="ud-guestbook-attendance">Konfirmasi Kehadiran</label></div>'
+            .'<select id="ud-guestbook-attendance" class="form-control" name="attendance" required>'
+            .$options.'</select>'
+            .'<div class="ud-honeypot" aria-hidden="true">'
+            .'<label for="ud-guestbook-website">Jangan isi kolom ini</label>'
+            .'<input id="ud-guestbook-website" type="text" name="website" tabindex="-1" autocomplete="off">'
+            .'</div>'
+            .'<div class="elementor-button-wrapper">'
+            .'<button type="submit" class="elementor-button-link elementor-button elementor-size-sm">'
+            .'<span class="elementor-button-text">Kirimkan Ucapan</span>'
+            .'</button></div>'
+            .'</form>';
 
         $html = preg_replace(
             '~<form\b[^>]*\bid="post-guestbook-box"[^>]*>.*?</form>~is',
@@ -636,15 +959,15 @@ abstract class AbstractTemplateRenderer
         foreach ($data->greetings as $greeting) {
             $initial = mb_substr($greeting->guestName, 0, 1);
             $items .= '<div class="user-guestbook">'
-                . '<div><span style="display:flex;width:48px;height:48px;border-radius:50%;'
-                . 'background:#e9d5c7;color:#6d4c3d;align-items:center;justify-content:center;'
-                . 'font-weight:700">' . $this->e($initial) . '</span></div>'
-                . '<div class="guestbook">'
-                . '<a class="guestbook-name">' . $this->e($greeting->guestName) . '</a>'
-                . '<span class="wdp-confirm"><i class="fas fa-check-circle"></i> '
-                . $this->e($greeting->attendance) . '</span>'
-                . '<div class="guestbook-message">' . $this->lineBreaks($greeting->message) . '</div>'
-                . '</div></div>';
+                .'<div><span style="display:flex;width:48px;height:48px;border-radius:50%;'
+                .'background:#e9d5c7;color:#6d4c3d;align-items:center;justify-content:center;'
+                .'font-weight:700">'.$this->e($initial).'</span></div>'
+                .'<div class="guestbook">'
+                .'<a class="guestbook-name">'.$this->e($greeting->guestName).'</a>'
+                .'<span class="wdp-confirm"><i class="fas fa-check-circle"></i> '
+                .$this->e($greeting->attendance).'</span>'
+                .'<div class="guestbook-message">'.$this->lineBreaks($greeting->message).'</div>'
+                .'</div></div>';
         }
 
         if ($items === '') {

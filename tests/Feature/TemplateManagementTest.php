@@ -40,7 +40,7 @@ class TemplateManagementTest extends TestCase
         $template = Template::firstWhere('slug', 'tema1');
 
         $this->actingAs($user)
-            ->get(route('templates.sample', $template) . '?to=Budi%20Santoso')
+            ->get(route('templates.sample', $template).'?to=Budi%20Santoso')
             ->assertOk()
             ->assertSee('Budi Santoso')
             ->assertSee('window.UD_CONFIG');
@@ -123,7 +123,7 @@ class TemplateManagementTest extends TestCase
         $this->assertStringContainsString('bilangan bulat', (string) __('validation.integer'));
     }
 
-    public function test_catalog_keeps_all_five_templates_and_their_renderer_config_in_sync(): void
+    public function test_catalog_keeps_all_ten_templates_and_their_renderer_config_in_sync(): void
     {
         $expected = [
             'tema1' => [
@@ -171,6 +171,51 @@ class TemplateManagementTest extends TestCase
                     'guest_label' => 'DEAR TO',
                 ],
             ],
+            'tema6' => [
+                'name' => 'Thema 45',
+                'config' => [
+                    'renderer' => 'tema6',
+                    'countdown_selector' => '.wpkoi-elements-countdown-items',
+                    'countdown_format' => 'text',
+                    'guest_label' => 'DEAR TO',
+                ],
+            ],
+            'tema7' => [
+                'name' => 'Thema 46',
+                'config' => [
+                    'renderer' => 'tema7',
+                    'countdown_selector' => '.elementor-countdown-wrapper',
+                    'countdown_format' => 'timestamp',
+                    'guest_label' => 'DEAR TO',
+                ],
+            ],
+            'tema8' => [
+                'name' => 'Thema 47',
+                'config' => [
+                    'renderer' => 'tema8',
+                    'countdown_selector' => '.wpkoi-elements-countdown-items',
+                    'countdown_format' => 'text',
+                    'guest_label' => 'DEAR TO',
+                ],
+            ],
+            'tema9' => [
+                'name' => 'Thema 49',
+                'config' => [
+                    'renderer' => 'tema9',
+                    'countdown_selector' => '.wpkoi-elements-countdown-items',
+                    'countdown_format' => 'text',
+                    'guest_label' => 'DEAR TO',
+                ],
+            ],
+            'tema10' => [
+                'name' => 'Thema 48',
+                'config' => [
+                    'renderer' => 'tema10',
+                    'countdown_selector' => '.wpkoi-elements-countdown-items',
+                    'countdown_format' => 'text',
+                    'guest_label' => 'DEAR TO',
+                ],
+            ],
         ];
 
         $this->assertSame(array_keys($expected), array_keys(Template::rendererOptions()));
@@ -187,19 +232,19 @@ class TemplateManagementTest extends TestCase
             $this->assertFileExists($template->absolutePath(), $slug);
 
             foreach ($definition['config'] as $key => $value) {
-                $this->assertSame($value, $template->config[$key] ?? null, $slug . ': ' . $key);
+                $this->assertSame($value, $template->config[$key] ?? null, $slug.': '.$key);
             }
 
             if (in_array($slug, ['tema3', 'tema4', 'tema5'], true)) {
                 $this->assertFalse($template->supports('live_stream'), $slug);
             }
 
-            $this->get(route('templates.sample', $template) . '?to=Budi%20Santoso')
+            $this->get(route('templates.sample', $template).'?to=Budi%20Santoso')
                 ->assertOk()
                 ->assertSee('Budi Santoso')
-                ->assertSee('Contoh ' . $definition['name'])
+                ->assertSee('Contoh '.$definition['name'])
                 ->assertSee('window.UD_CONFIG')
-                ->assertSee('/assets/templates/' . $slug . '/', false);
+                ->assertSee('/assets/templates/'.$slug.'/', false);
         }
     }
 
@@ -214,13 +259,13 @@ class TemplateManagementTest extends TestCase
             ->assertSee(route('templates.sample', $template))
             ->assertSee('Masuk untuk Memilih');
 
-        $this->get(route('templates.sample', $template) . '?to=Budi%20Santoso')
+        $this->get(route('templates.sample', $template).'?to=Budi%20Santoso')
             ->assertOk()
             ->assertSee('Budi Santoso')
             ->assertSee('window.UD_CONFIG');
 
         // Halaman perantara preview sudah dihapus.
-        $this->get('/templates/' . $template->id . '/preview')->assertNotFound();
+        $this->get('/templates/'.$template->id.'/preview')->assertNotFound();
         $this->assertNull(Route::getRoutes()->getByName('templates.preview'));
 
         // Tombol preview editor juga sudah dihapus.
@@ -386,7 +431,7 @@ class TemplateManagementTest extends TestCase
         return User::create([
             'name' => 'Customer Test',
             'email' => $email,
-            'google_id' => 'google-' . $email,
+            'google_id' => 'google-'.$email,
             'role' => Role::Customer,
             'status' => UserStatus::Active,
         ]);

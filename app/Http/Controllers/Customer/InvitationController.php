@@ -45,15 +45,19 @@ class InvitationController extends Controller
                 'action' => 'invitation.viewed',
                 'subject_type' => 'invitation',
                 'subject_id' => $invitation->id,
-                'description' => 'Super Admin melihat editor undangan ' . $invitation->slug,
+                'description' => 'Super Admin melihat editor undangan '.$invitation->slug,
                 'ip_address' => $request->ip(),
             ]);
         }
+
+        $isAdmin = $request->user()->isSuperAdmin();
 
         return view('invitations.edit', [
             'invitation' => $invitation,
             'canUpdate' => $request->user()->can('update', $invitation),
             'canSwitchTemplate' => $request->user()->can('switchTemplate', $invitation),
+            'canEditPhotoPositions' => $isAdmin,
+            'isAdminEditor' => $isAdmin && $invitation->user_id !== $request->user()->id,
             'features' => $invitation->templateFeatures(),
             'banks' => IndonesianBanks::grouped(),
             'musics' => Music::active()->orderBy('title')->get(),
@@ -96,7 +100,7 @@ class InvitationController extends Controller
 
         return redirect()
             ->route('invitations.edit', $invitation)
-            ->with('status', 'Template undangan berhasil diperbarui menjadi ' . $template->name . '.');
+            ->with('status', 'Template undangan berhasil diperbarui menjadi '.$template->name.'.');
     }
 
     public function checkSlug(
@@ -133,6 +137,12 @@ class InvitationController extends Controller
         $requestedSlug = isset($data['slug']) && is_string($data['slug']) ? trim($data['slug']) : null;
         unset($data['slug']);
 
+        if (! $request->user()->isSuperAdmin()) {
+            unset($data['photo_positions']);
+        }
+
+        $isAdminEdit = $request->user()->isSuperAdmin() && $invitation->user_id !== $request->user()->id;
+
         $invitation = $service->save($invitation, $data);
 
         if ($requestedSlug !== null && $requestedSlug !== '') {
@@ -147,10 +157,10 @@ class InvitationController extends Controller
 
         ActivityLog::create([
             'user_id' => $request->user()->id,
-            'action' => 'invitation.updated',
+            'action' => $isAdminEdit ? 'invitation.updated_by_admin' : 'invitation.updated',
             'subject_type' => 'invitation',
             'subject_id' => $invitation->id,
-            'description' => 'Editor menyimpan perubahan pada undangan ' . $invitation->slug,
+            'description' => ($isAdminEdit ? 'Admin menyimpan perubahan pada undangan ' : 'Editor menyimpan perubahan pada undangan ').$invitation->slug,
             'ip_address' => $request->ip(),
         ]);
 
@@ -169,6 +179,35 @@ class InvitationController extends Controller
         return back()->with('status', $message);
     }
 
+    public function updatePhotoPositions(Request $request, Invitation $invitation, InvitationEditorService $service): JsonResponse
+    {
+        $this->authorize('updatePhotoPositions', $invitation);
+
+        if (! $request->user()->isSuperAdmin()) {
+            abort(403);
+        }
+
+        $validated = $request->validate([
+            'photo_positions' => ['required', 'array'],
+        ]);
+
+        $service->savePhotoPositions($invitation, $validated['photo_positions']);
+
+        ActivityLog::create([
+            'user_id' => $request->user()->id,
+            'action' => 'invitation.photo_positions_updated',
+            'subject_type' => 'invitation',
+            'subject_id' => $invitation->id,
+            'description' => 'Admin memperbarui posisi foto pada undangan '.$invitation->slug,
+            'ip_address' => $request->ip(),
+        ]);
+
+        return response()->json([
+            'message' => 'Posisi foto tersimpan.',
+            'photo_positions' => $invitation->fresh()->setting?->custom_settings['photo_positions'] ?? [],
+        ]);
+    }
+
     public function destroy(Request $request, Invitation $invitation): RedirectResponse
     {
         $this->authorize('delete', $invitation);
@@ -179,7 +218,7 @@ class InvitationController extends Controller
         ActivityLog::create([
             'user_id' => $request->user()->id,
             'action' => 'invitation.deleted',
-            'description' => 'Customer menghapus draft undangan ' . $title,
+            'description' => 'Customer menghapus draft undangan '.$title,
             'ip_address' => $request->ip(),
         ]);
 

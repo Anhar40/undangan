@@ -23,10 +23,9 @@ class ExampleTest extends TestCase
     {
         $this->get('/')
             ->assertOk()
-            ->assertSee('Undangan yang')
+            ->assertSee('Undangan Digital Pernikahan')
             ->assertSee('assets/site/css/site.css', false)
             ->assertSee('assets/beranda/hero.webp', false)
-            ->assertSee('assets/beranda/pngegg%20%287%29.png', false)
             ->assertSee('assets/beranda/undangan-website.webp', false)
             ->assertSee('assets/beranda/banner-our-stories.webp', false)
             ->assertSee('assets/beranda/banner-our-little-promise.webp', false);

@@ -15,7 +15,6 @@ final readonly class InvitationViewData
      * @param  array<int, GalleryViewData>  $galleries
      * @param  array<int, string>  $supportingPhotos
      * @param  array<int, GiftAccountViewData>  $giftAccounts
-     * @param  string|null  $giftAddress
      * @param  array<int, string>  $families
      * @param  array<int, GreetingViewData>  $greetings
      * @param  array{title:string,message:string,expired_message:string,activation_url:string,dashboard_url:string,price:string,remaining_seconds:int,remaining_label:string,expired:bool}|null  $activationPrompt
@@ -61,8 +60,11 @@ final readonly class InvitationViewData
         public ?string $shareDescription = null,
         public ?string $shareImage = null,
         public ?CoupleOrder $coupleOrder = null,
-    ) {
-    }
+        /** @var array<string, mixed> */
+        public array $photoPositions = [],
+        public bool $adminEdit = false,
+        public ?int $invitationId = null,
+    ) {}
 
     /**
      * One decision for the whole invitation. A null setting keeps the order the
@@ -109,6 +111,39 @@ final readonly class InvitationViewData
     public function primaryEvent(): ?EventViewData
     {
         return $this->events[0] ?? null;
+    }
+
+    /**
+     * @return array{x:float,y:float}|null
+     */
+    public function photoPosition(string $group, string|int|null $key = null): ?array
+    {
+        $positions = $this->photoPositions;
+        if ($key === null) {
+            $pos = $positions[$group] ?? null;
+        } else {
+            $groupData = $positions[$group] ?? null;
+            $pos = is_array($groupData) ? ($groupData[(string) $key] ?? null) : null;
+        }
+
+        if (! is_array($pos)) {
+            return null;
+        }
+
+        $x = $pos['x'] ?? null;
+        $y = $pos['y'] ?? null;
+        if (! is_numeric($x) || ! is_numeric($y)) {
+            return null;
+        }
+
+        $x = max(0.0, min(100.0, (float) $x));
+        $y = max(0.0, min(100.0, (float) $y));
+
+        if (abs($x - 50.0) < 0.01 && abs($y - 50.0) < 0.01) {
+            return null;
+        }
+
+        return ['x' => $x, 'y' => $y];
     }
 
     public function esc(?string $value): string

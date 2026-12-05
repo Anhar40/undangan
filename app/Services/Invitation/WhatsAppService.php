@@ -23,9 +23,9 @@ class WhatsAppService
         }
 
         if (str_starts_with($digits, '0')) {
-            $digits = '62' . substr($digits, 1);
+            $digits = '62'.substr($digits, 1);
         } elseif (str_starts_with($digits, '8')) {
-            $digits = '62' . $digits;
+            $digits = '62'.$digits;
         }
 
         if (! str_starts_with($digits, '62')) {
@@ -47,10 +47,10 @@ class WhatsAppService
             return null;
         }
 
-        $url = 'https://wa.me/' . $normalized;
+        $url = 'https://wa.me/'.$normalized;
 
         if ($message !== null && trim($message) !== '') {
-            $url .= '?text=' . rawurlencode(trim($message));
+            $url .= '?text='.rawurlencode(trim($message));
         }
 
         return $url;

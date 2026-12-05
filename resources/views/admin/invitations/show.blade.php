@@ -12,6 +12,7 @@
     </div>
     <div class="admin-head-actions">
         <a class="btn btn-light" href="{{ route('admin.invitations.index') }}">Kembali</a>
+        <a class="btn btn-primary" href="{{ route('invitations.edit', $invitation) }}">Edit Undangan</a>
         @if ($invitation->status === \App\Enums\InvitationStatus::Active)
             <a class="btn" href="{{ $invitation->publicUrl() }}" target="_blank" rel="noopener">Buka undangan publik ↗</a>
         @endif

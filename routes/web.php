@@ -86,6 +86,7 @@ Route::middleware(['auth', 'active', 'preview.expiry'])->group(function () {
         Route::post('/{invitation}/templates', [CustomerInvitationController::class, 'switchTemplate'])->name('templates.switch');
         Route::get('/{invitation}/slug/check', [CustomerInvitationController::class, 'checkSlug'])->name('slug.check');
         Route::patch('/{invitation}', [CustomerInvitationController::class, 'update'])->name('update');
+        Route::patch('/{invitation}/photo-positions', [CustomerInvitationController::class, 'updatePhotoPositions'])->name('photo-positions.update');
         Route::delete('/{invitation}', [CustomerInvitationController::class, 'destroy'])->name('destroy');
         Route::get('/{invitation}/activate', [CustomerPaymentController::class, 'activation'])->name('activation');
         Route::post('/{invitation}/payment', [CustomerPaymentController::class, 'start'])->name('payment.start');

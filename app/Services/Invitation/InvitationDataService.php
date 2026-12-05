@@ -16,6 +16,7 @@ use App\Models\Music;
 use App\Models\Template;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
 
 class InvitationDataService
 {
@@ -95,6 +96,7 @@ class InvitationDataService
             csrfToken: $csrfToken,
             sample: true,
             preview: true,
+            photoPositions: [],
         );
     }
 
@@ -105,6 +107,7 @@ class InvitationDataService
         ?string $csrfToken = null,
         ?string $publicStatus = null,
         ?array $activationPrompt = null,
+        bool $adminEdit = false,
     ): InvitationViewData {
         $invitation->loadMissing([
             'template',
@@ -178,6 +181,7 @@ class InvitationDataService
                 description: trim((string) $story->description),
                 image: $this->assetUrl($story->image),
                 storyDate: trim((string) ($story->story_date ?? '')) ?: null,
+                id: $story->id ? (int) $story->id : null,
             ))->values()->all();
 
         $galleries = $invitation->galleries
@@ -194,6 +198,7 @@ class InvitationDataService
                     isCover: (bool) $photo->is_cover,
                     width: $width,
                     height: $height,
+                    id: $photo->id ? (int) $photo->id : null,
                 );
             })->values()->all();
 
@@ -357,6 +362,9 @@ class InvitationDataService
             coupleOrder: $settings?->couple_order instanceof CoupleOrder
                 ? $settings->couple_order
                 : null,
+            photoPositions: is_array($custom['photo_positions'] ?? null) ? $custom['photo_positions'] : [],
+            adminEdit: $adminEdit,
+            invitationId: $invitation->id,
         );
     }
 
@@ -370,14 +378,19 @@ class InvitationDataService
             'tema1' => '2023-12-12',
             'tema4' => '2023-05-22',
             'tema5' => '2023-09-10',
+            'tema6' => '2025-03-02',
+            'tema7' => '2023-08-17',
+            'tema8' => '2022-12-11',
+            'tema9' => '2024-06-15',
+            'tema10' => '2023-11-08',
             default => '2023-07-09',
         };
-        $assets = '/assets/templates/'.$key.'/wp-content/uploads/2024/07/';
 
         // Sample media must point at files mirrored into this template's own
         // public folder; never fall back to another template's remote URLs.
         $files = [
             'tema1' => [
+                'assets' => '/assets/templates/tema1/wp-content/uploads/2024/07/',
                 'bride' => 'pexels-azra-tuba-demir-12124451.jpg',
                 'groom' => 'pexels-azra-tuba-demir-12124421.jpg',
                 'stories' => ['pexels-azra-tuba-demir-12124342.jpg', 'pexels-azra-tuba-demir-12124474.jpg', null],
@@ -385,6 +398,7 @@ class InvitationDataService
                 'music' => '/assets/templates/tema1/music/music-1755739436735-110611525.mp3',
             ],
             'tema2' => [
+                'assets' => '/assets/templates/tema2/wp-content/uploads/2024/07/',
                 'bride' => 'pexels-photo-8526254.webp',
                 'groom' => 'pexels-photo-8526247.jpeg',
                 'stories' => ['pexels-photo-8526250.webp', 'pexels-photo-8526257.webp', null],
@@ -392,28 +406,72 @@ class InvitationDataService
                 'music' => '/assets/templates/tema2/wp-content/uploads/2024/07/arvian-dwi-ft-tri-suaka-melepas-1.mp3',
             ],
             'tema3' => [
+                'assets' => '/assets/templates/tema3/wp-content/uploads/2024/07/',
                 'bride' => 'pexels-artem-podrez-7987090.jpg',
                 'groom' => 'pexels-artem-podrez-7987087-scaled-1.jpg',
                 'stories' => ['pexels-artem-podrez-7987098-576x1024.jpg', 'pexels-artem-podrez-7987087-scaled-1-576x1024.jpg', 'pexels-artem-podrez-7987082-576x1024.jpg'],
                 'gallery' => ['pexels-artem-podrez-7987098.jpg', 'pexels-artem-podrez-7987087-scaled-1.jpg', 'pexels-artem-podrez-7987097.jpg', 'pexels-artem-podrez-7987090.jpg', 'pexels-artem-podrez-7987082.jpg', 'pexels-artem-podrez-7987083.jpg', 'pexels-artem-podrez-7986955-scaled-1.jpg', 'pexels-artem-podrez-7987080.jpg'],
-                'music' => $assets.'Lirik-Lagu-Wanita-Yang-Kau-Pilih.mp3',
+                'music' => '/assets/templates/tema3/wp-content/uploads/2024/07/Lirik-Lagu-Wanita-Yang-Kau-Pilih.mp3',
             ],
             'tema4' => [
+                'assets' => '/assets/templates/tema4/wp-content/uploads/2024/07/',
                 'bride' => 'IMG-20230508-WA0021-682x1024.jpg',
                 'groom' => 'IMG-20230508-WA0020-683x1024.jpg',
                 'stories' => ['pexels-photo-8526252.webp', 'pexels-photo-8526257.webp', 'pexels-photo-8526257.webp'],
                 'gallery' => ['IMG-20230508-WA0017.jpg', 'IMG-20230508-WA0016.jpg', 'IMG-20230508-WA0015.jpg', 'IMG-20230508-WA0022.jpg', 'IMG-20230508-WA0019.jpg', 'IMG-20230508-WA0023.jpg', 'IMG-20230508-WA0014.jpg', 'IMG-20230508-WA0018.jpg'],
-                'music' => $assets.'Payung-Teduh-Akad-Official-Music-Video.mp3',
+                'music' => '/assets/templates/tema4/wp-content/uploads/2024/07/Payung-Teduh-Akad-Official-Music-Video.mp3',
             ],
             'tema5' => [
+                'assets' => '/assets/templates/tema5/wp-content/uploads/2024/07/',
                 'bride' => 'pexels-willy-wft-9915173-scaled-1-683x1024.jpg',
                 'groom' => 'pexels-willy-wft-9915172-scaled-1-683x1024.jpg',
                 'stories' => ['pexels-willy-wft-9915162-scaled-1.jpg', 'pexels-willy-wft-9915177-scaled-1.jpg', 'pexels-willy-wft-9915166-scaled-1.jpg'],
                 'gallery' => ['pexels-willy-wft-9915165-scaled-1.jpg', 'pexels-willy-wft-9717093-scaled-1.jpg', 'pexels-willy-wft-9915177-scaled-1.jpg', 'pexels-willy-wft-9717092-scaled-1.jpg', 'pexels-willy-wft-9915174-scaled-1.jpg', 'pexels-willy-wft-9915162-scaled-1.jpg', 'pexels-willy-wft-9915173-scaled-1.jpg', 'pexels-willy-wft-9915172-scaled-1.jpg', 'pexels-willy-wft-9915166-scaled-1.jpg', 'pexels-willy-wft-9915178-scaled-1.jpg', 'pexels-willy-wft-9915169-scaled-1.jpg'],
-                'music' => $assets.'Nuca-Mahalini-Janji-Kita-Liri-ge.mp3',
+                'music' => '/assets/templates/tema5/wp-content/uploads/2024/07/Nuca-Mahalini-Janji-Kita-Liri-ge.mp3',
+            ],
+            'tema6' => [
+                'assets' => '/assets/templates/tema6/wp-content/uploads/2024/07/',
+                'bride' => '41988fdf2fba44fc374d93febff19fb4423f57b4-526x1024.jpg',
+                'groom' => 'f70a9e3cbad9abc16a494ff041f25d6597dcef8c-490x1024.jpg',
+                'stories' => ['3c69d971198f5bba25ca3a303469196141670fee.jpg', '9516822f4fad7726de3c07bf95f7d130242d8dfe.jpg', '95a0efb45eb92674a3b1ae9028ef82b9dde9f31a.jpg'],
+                'gallery' => ['b641ef939023fb7c7f1fb92ce7d159d86d53afef.jpg', 'bb42756717d54f2f67247bc9bf686a7692fa8ad4.jpg', 'd339a467d202c55cd1bc987d9c4628627750c525.jpg', 'e3e38f339d93e15c6d7b7ee8a37d2e310c39b98d.jpg', 'e6560d878ecada840e9e2c8b9eac65e52a7c327e.jpg', 'pexels-photo-8526252.webp'],
+                'music' => '/assets/templates/tema1/music/music-1755739436735-110611525.mp3',
+            ],
+            'tema7' => [
+                'assets' => '/assets/templates/tema7/wp-content/uploads/2024/04/',
+                'bride' => 'cew.jpg',
+                'groom' => 'cow.jpg',
+                'stories' => ['thema-22-foto.jpg', 'c-scaled-1.jpg', 'fooooterr-scaled-1.jpg'],
+                'gallery' => ['c-scaled-1.jpg', 'cew-768x757.jpg', 'cow-768x757.jpg', 'thema-22-foto.jpg', 'fooooterr-scaled-1.jpg', 'cew.jpg'],
+                'music' => '/assets/templates/tema7/wp-content/uploads/2024/03/y2mate.com-Westlife-I-Wanna-Grow-Old-with-You-Official-Audio_64kbps-1-5.mp3',
+            ],
+            'tema8' => [
+                'assets' => '/assets/templates/tema8/wp-content/uploads/2024/03/',
+                'bride' => 'IMG_0855-scaled-1.jpg',
+                'groom' => 'IMG_1081-scaled-1.jpg',
+                'stories' => ['IMG_0967-scaled-3.jpg', 'IMG_1012-scaled-e1698706833908.jpg', 'IMG_1037-scaled-e1698706863867.jpg'],
+                'gallery' => ['IMG_0855-scaled-1.jpg', 'IMG_0967-scaled-3.jpg', 'IMG_1012-scaled-e1698706833908.jpg', 'IMG_1037-scaled-e1698706863867.jpg', 'IMG_1081-scaled-1.jpg', 'IMG_1145-scaled-1.jpg'],
+                'music' => '/assets/templates/tema8/wp-content/uploads/2024/03/y2mate.com-Pengingat-Good-Morning-Everyone-Lirik-Lagu-1-3.mp3',
+            ],
+            'tema9' => [
+                'assets' => '/assets/templates/tema9/wp-content/uploads/2026/05/',
+                'bride' => 'foto-bagus-47-4.jpeg',
+                'groom' => 'foto-bagus-47-3.jpeg',
+                'stories' => ['foto-bagus-47-2.jpeg', 'foto-bagus-47-5.jpeg', 'foto-bagus-47-7.jpeg'],
+                'gallery' => ['foto-bagus-47-2.jpeg', 'foto-bagus-47-3.jpeg', 'foto-bagus-47-4.jpeg', 'foto-bagus-47-5.jpeg', 'foto-bagus-47-6.jpeg', 'foto-bagus-47-7.jpeg'],
+                'music' => '/assets/templates/tema9/wp-content/uploads/2024/10/Bruno-Mars-Marry-You-Official-Lyric-Video.mp3',
+            ],
+            'tema10' => [
+                'assets' => '/assets/templates/tema10/wp-content/uploads/2024/03/',
+                'bride' => 'WDY_3016-1-2.jpg',
+                'groom' => 'WDY_3037-1-2.jpg',
+                'stories' => ['MTXX_MH20231003_100049451-1.jpg', 'MTXX_MH20231004_151529124-1.jpg', 'MTXX_MH20231005_080855782-scaled-e1696760865594-2.jpg'],
+                'gallery' => ['MTXX_MH20231003_100049451-1.jpg', 'MTXX_MH20231004_151529124-1.jpg', 'MTXX_MH20231005_080855782-scaled-e1696760865594-2.jpg', 'MTXX_MR20231002_215935135-scaled-2.jpg', 'MTXX_MR20231002_220311304-scaled-2.jpg', 'MTXX_MR20231003_102152617-scaled-2.jpg'],
+                'music' => '/assets/templates/tema10/wp-content/uploads/2024/03/maherZeinSepanjangHidpup.mp3',
             ],
         ];
         $sample = $files[$key] ?? $files['tema2'];
+        $assets = $sample['assets'];
 
         $bride = new PersonViewData(
             fullName: 'Putri Pratiwi',
@@ -577,7 +635,7 @@ class InvitationDataService
             if ($remote) {
                 // Avoid blocking render on slow remote image metadata fetches.
                 try {
-                    $response = \Illuminate\Support\Facades\Http::timeout(2.5)->get($candidate);
+                    $response = Http::timeout(2.5)->get($candidate);
                     if ($response->successful()) {
                         $size = @getimagesizefromstring($response->body());
                     }

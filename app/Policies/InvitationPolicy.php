@@ -36,6 +36,16 @@ class InvitationPolicy
             && ($invitation->isEditable() || $invitation->status === InvitationStatus::Active);
     }
 
+    /**
+     * Focal positions are the one invitation field a Super Admin may change.
+     * It is a separate ability so the admin never gains the whole customer
+     * editor (content, photos, template, payment).
+     */
+    public function updatePhotoPositions(User $user, Invitation $invitation): bool
+    {
+        return $user->isSuperAdmin() && $invitation->exists;
+    }
+
     public function switchTemplate(User $user, Invitation $invitation): bool
     {
         // An active invitation may still be re-skinned. The frozen snapshot

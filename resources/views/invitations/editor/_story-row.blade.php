@@ -29,7 +29,12 @@
             <textarea name="stories[{{ $index }}][description]" rows="3" maxlength="5000">{{ $field('description') }}</textarea>
         </label>
         <div class="span-2 upload-row">
-            <img id="story-preview-{{ $index }}" class="thumb" src="{{ $imageUrl }}" alt="" style="{{ $imageUrl ? '' : 'display:none' }}">
+            <div>
+                <img id="story-preview-{{ $index }}" class="thumb" src="{{ $imageUrl }}" alt="" style="{{ $imageUrl ? '' : 'display:none' }}">
+                @if (!empty($canEditPhotoPositions) && data_get($row, 'id'))
+                    <button type="button" class="focal-btn" data-focal-for="story-preview-{{ $index }}" data-focal-group="stories" data-focal-key="{{ data_get($row, 'id') }}" data-focal-label="Posisi foto cerita {{ (int) $index + 1 }}">Atur Posisi</button>
+                @endif
+            </div>
             <label class="file-label">
                 <span>Foto pendukung</span>
                 <input type="file" name="stories_images[{{ $index }}]" accept="image/jpeg,image/png,image/webp" data-preview="story-preview-{{ $index }}">

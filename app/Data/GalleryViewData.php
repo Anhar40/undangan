@@ -10,6 +10,6 @@ final readonly class GalleryViewData
         public bool $isCover = false,
         public int $width = 853,
         public int $height = 1280,
-    ) {
-    }
+        public ?int $id = null,
+    ) {}
 }

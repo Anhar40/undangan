@@ -22,7 +22,7 @@ class Tema5Renderer extends AbstractTemplateRenderer
 
         $quote = $this->e($data->quote);
         if (trim($data->quoteSource) !== '') {
-            $quote .= '<br><br>' . $this->e($data->quoteSource);
+            $quote .= '<br><br>'.$this->e($data->quoteSource);
         }
         $html = $this->richHeading($html, '1c1092ad', $quote);
         $html = $this->richHeading($html, '768cf1c2', $this->e($data->quote));
@@ -42,8 +42,8 @@ class Tema5Renderer extends AbstractTemplateRenderer
         // In this template the couple photos are real image widgets rather
         // than background slideshows, so they need their own slots.
         if (! $data->sample) {
-            $html = $this->rewriter->setImageSource($html, '5c77959a', $data->bride->photo);
-            $html = $this->rewriter->setImageSource($html, '6fa17f37', $data->groom->photo);
+            $html = $this->rewriter->setImageSource($html, '5c77959a', $data->bride->photo, $data->photoPosition('bride'), 'bride', null);
+            $html = $this->rewriter->setImageSource($html, '6fa17f37', $data->groom->photo, $data->photoPosition('groom'), 'groom', null);
         }
         $html = $this->applyCouplePhotos($html, $data, ['5c77959a', '6fa17f37'], 'image');
 
@@ -111,7 +111,7 @@ class Tema5Renderer extends AbstractTemplateRenderer
         $html = $this->richHeading(
             $html,
             '7e52d34',
-            $families !== '' ? 'Kami Yang Berbahagia,<br>' . $families : '',
+            $families !== '' ? 'Kami Yang Berbahagia,<br>'.$families : '',
         );
 
         if (! $data->sample) {
@@ -149,12 +149,12 @@ class Tema5Renderer extends AbstractTemplateRenderer
             $html = $this->heading($html, $ids['date'], $this->longDate($event));
             $html = $this->heading($html, $ids['time'], $event->timeLabel);
 
-            $location = 'Lokasi Acara :<br>' . $this->e($event->locationLabel);
+            $location = 'Lokasi Acara :<br>'.$this->e($event->locationLabel);
             if (trim((string) $event->description) !== '') {
-                $location .= '<br><br>' . $this->lineBreaks($event->description);
+                $location .= '<br><br>'.$this->lineBreaks($event->description);
             }
             if (trim((string) $event->dressCode) !== '') {
-                $location .= '<br><br>Dress code: ' . $this->e($event->dressCode);
+                $location .= '<br><br>Dress code: '.$this->e($event->dressCode);
             }
 
             $html = $this->richHeading($html, $ids['location'], $location);
@@ -210,7 +210,18 @@ class Tema5Renderer extends AbstractTemplateRenderer
         $footer = array_values(array_filter($data->backgrounds['closing'] ?? $data->photoGallery['footer'] ?? []));
 
         if ($cover !== [] || $footer !== []) {
-            $html = $this->rewriter->setBackgroundGallery($html, '90e124f', $cover ?: $footer);
+            $coverPos = $data->photoPosition('backgrounds', 'cover')
+                ?? $data->photoPosition('photo_gallery', 'cover');
+            $footerPos = $data->photoPosition('backgrounds', 'closing')
+                ?? $data->photoPosition('photo_gallery', 'footer');
+            $html = $this->rewriter->setBackgroundGallery(
+                $html,
+                '90e124f',
+                $cover ?: $footer,
+                $cover !== [] ? $coverPos : $footerPos,
+                'backgrounds',
+                $cover !== [] ? 'cover' : 'closing',
+            );
         }
 
         return $html;
@@ -332,6 +343,7 @@ class Tema5Renderer extends AbstractTemplateRenderer
 
             if (! $event) {
                 $ids = array_merge($ids, array_values($slot));
+
                 continue;
             }
 
@@ -354,6 +366,7 @@ class Tema5Renderer extends AbstractTemplateRenderer
 
             if (! $story) {
                 $ids = array_merge($ids, array_values($slot));
+
                 continue;
             }
 

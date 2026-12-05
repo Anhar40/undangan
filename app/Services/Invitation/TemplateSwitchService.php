@@ -12,9 +12,7 @@ use Illuminate\Validation\ValidationException;
 
 class TemplateSwitchService
 {
-    public function __construct(private readonly TemplateSnapshotService $snapshots)
-    {
-    }
+    public function __construct(private readonly TemplateSnapshotService $snapshots) {}
 
     /**
      * Replace an invitation's frozen template with a new snapshot. Invitation
@@ -71,10 +69,10 @@ class TemplateSwitchService
                 'action' => 'invitation.template_switched',
                 'subject_type' => 'invitation',
                 'subject_id' => $invitation->id,
-                'description' => 'Customer mengganti template undangan ' . $invitation->slug
-                    . ' dari ' . ($previousName !== '' ? $previousName : 'template sebelumnya')
-                    . ($previousVersion !== '' ? ' v' . $previousVersion : '')
-                    . ' menjadi ' . $template->name . ' v' . $template->version,
+                'description' => 'Customer mengganti template undangan '.$invitation->slug
+                    .' dari '.($previousName !== '' ? $previousName : 'template sebelumnya')
+                    .($previousVersion !== '' ? ' v'.$previousVersion : '')
+                    .' menjadi '.$template->name.' v'.$template->version,
                 'ip_address' => request()->ip(),
             ]);
         }
