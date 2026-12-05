@@ -154,10 +154,18 @@ php artisan test --filter=SecurityTest
 
 ## Vercel Deployment
 
-This repository includes Vercel preparation files:
+The app is deployed as a **Vercel container** (FrankenPHP + Caddy). The
+community `vercel-php` serverless runtime no longer boots on Vercel's current
+Rust/Node bootstrap (`ERR_MODULE_NOT_FOUND: launcher.launcher`), so the legacy
+`api/index.php` function is only kept for other serverless hosts.
 
-- `vercel.json` — build/install config, PHP serverless function, routing
-- `api/index.php` — serverless entrypoint, `/tmp` storage/bootstrap cache wiring
+Deployment files:
+
+- `Dockerfile` — multi-stage build (Vite assets, Composer dependencies, FrankenPHP)
+- `Caddyfile` — serves `public/` and routes requests to `public/index.php`
+- `vercel.json` — container service and catch-all rewrite
+- `.dockerignore` — keeps `.env`, `vendor`, `node_modules`, and caches out of the image
+- `api/index.php` — legacy serverless entrypoint, unused by Vercel now
 
 ### Required Vercel Environment Variables
 
@@ -181,28 +189,28 @@ Set these in Vercel Project Settings (values only, no secrets in repo):
 ### Deployment Steps
 
 1. Push repository to GitHub (without secrets).
-2. Import project in Vercel.
-3. Configure environment variables above.
-4. Ensure build can run `composer install` and `npm ci && npm run build` in Vercel environment.
-5. Deploy.
-6. Run migrations against the production PostgreSQL database from a trusted environment/CI with access to production env vars:
+2. Import the project in Vercel; `vercel.json` declares the container service and Vercel builds `Dockerfile`.
+3. Configure environment variables above (runtime values are not baked into the image).
+4. Deploy. Vercel builds the image and routes every request to the container.
+5. Run migrations against the production PostgreSQL database from a trusted environment/CI with access to production env vars:
 
    ```bash
    php artisan migrate --force
    ```
 
-7. Configure Midtrans notification URL to `https://your-domain/payment/notification`.
-8. Configure Google OAuth redirect URI to `https://your-domain/auth/google/callback`.
-9. Verify public invitation pages, login/OAuth, admin/customer flows, uploads, and payment webhook.
+6. Configure Midtrans notification URL to `https://your-domain/payment/notification`.
+7. Configure Google OAuth redirect URI to `https://your-domain/auth/google/callback`.
+8. Verify public invitation pages, login/OAuth, admin/customer flows, uploads, and payment webhook.
 
-### Serverless Limitations / Notes
+### Container Limitations / Notes
 
 - **Filesystem is ephemeral.** Do not rely on local persistent storage. User/app media should go to Cloudinary; sessions/cache should use database or managed services.
 - **No persistent queue worker.** `QUEUE_CONNECTION=sync` is the safest default unless using a managed queue/worker outside Vercel.
 - **Scheduler/cron.** Vercel cron or external cron is required for scheduled commands. `invitation:expire-previews` should be scheduled externally if needed.
 - **Cold starts / execution limits.** Keep requests efficient; large media processing and long jobs should be offloaded.
-- **Bootstrap/cache on /tmp.** `api/index.php` and `bootstrap/app.php` configure `/tmp` storage/bootstrap cache for Vercel runtime.
-- **Runtime verification.** The included `vercel-php@0.7.4` runtime configuration should be validated in your Vercel account/environment before production cutover.
+- **Runtime region.** Set the function/container region in Vercel Project Settings (for example `sin1` to match an `ap-southeast-1` database).
+- **Caches.** `event`, `route`, and `view` caches are built into the image; config is intentionally not cached so runtime environment variables are honored.
+- **Legacy `vercel-php` runtime removed.** Do not re-add the `vercel-php` function to `vercel.json`; it fails on invocation with `ERR_MODULE_NOT_FOUND: launcher.launcher`.
 
 ## Cloudinary Notes
 
