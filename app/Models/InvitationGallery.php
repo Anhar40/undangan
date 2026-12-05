@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\CloudinaryImage;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -35,8 +36,10 @@ class InvitationGallery extends Model
 
     public function url(): string
     {
-        return str_starts_with($this->image, 'http')
+        $url = str_starts_with($this->image, 'http')
             ? $this->image
-            : asset('storage/' . ltrim($this->image, '/'));
+            : asset('storage/'.ltrim($this->image, '/'));
+
+        return (string) CloudinaryImage::forBody($url);
     }
 }

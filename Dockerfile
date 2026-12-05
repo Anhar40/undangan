@@ -23,6 +23,11 @@ RUN cp "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini" \
         'post_max_size=40M' \
         'memory_limit=512M' \
         'max_execution_time=60' \
+        'opcache.memory_consumption=192' \
+        'opcache.max_accelerated_files=20000' \
+        'opcache.validate_timestamps=0' \
+        'opcache.jit=tracing' \
+        'opcache.jit_buffer_size=64M' \
         > "$PHP_INI_DIR/conf.d/zz-undangan.ini"
 
 WORKDIR /app

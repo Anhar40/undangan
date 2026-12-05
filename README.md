@@ -163,7 +163,7 @@ Deployment files:
 
 - `Dockerfile` — multi-stage build (Vite assets, Composer dependencies, FrankenPHP)
 - `Caddyfile` — serves `public/` and routes requests to `public/index.php`
-- `vercel.json` — container service and catch-all rewrite
+- `vercel.json` — container service, `sin1` region, and catch-all rewrite
 - `.dockerignore` — keeps `.env`, `vendor`, `node_modules`, and caches out of the image
 - `api/index.php` — legacy serverless entrypoint, unused by Vercel now
 
@@ -208,7 +208,7 @@ Set these in Vercel Project Settings (values only, no secrets in repo):
 - **No persistent queue worker.** `QUEUE_CONNECTION=sync` is the safest default unless using a managed queue/worker outside Vercel.
 - **Scheduler/cron.** Vercel cron or external cron is required for scheduled commands. `invitation:expire-previews` should be scheduled externally if needed.
 - **Cold starts / execution limits.** Keep requests efficient; large media processing and long jobs should be offloaded.
-- **Runtime region.** Set the function/container region in Vercel Project Settings (for example `sin1` to match an `ap-southeast-1` database).
+- **Runtime region.** `vercel.json` pins the container to `sin1` (Singapore) so it sits next to the `ap-southeast-1` Neon database. A cross-region database costs ~250 ms per query and a page issues ~20 of them. Keep the project's Function Region on `sin1` as well.
 - **Caches.** `event`, `route`, and `view` caches are built into the image; config is intentionally not cached so runtime environment variables are honored.
 - **Legacy `vercel-php` runtime removed.** Do not re-add the `vercel-php` function to `vercel.json`; it fails on invocation with `ERR_MODULE_NOT_FOUND: launcher.launcher`.
 

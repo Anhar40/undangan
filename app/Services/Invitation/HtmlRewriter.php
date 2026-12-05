@@ -5,6 +5,7 @@ namespace App\Services\Invitation;
 use App\Data\InvitationViewData;
 use App\Models\Setting;
 use App\Models\Template;
+use App\Support\CloudinaryImage;
 use Carbon\Carbon;
 
 class HtmlRewriter
@@ -146,12 +147,50 @@ class HtmlRewriter
         }
 
         $html = $this->injectHead($html, $data, $hiddenIds, $hiddenWidgets);
+        $html = $this->prioritizeLeadPhoto($html);
 
         // The native gallery container is part of the source template. When it
         // has no customer photos it is hidden with the gallery section, never
         // removed from the markup.
 
         return $this->injectRuntime($html, $data, $hiddenIds, $hiddenWidgets);
+    }
+
+    /**
+     * The first customer photo is the most likely LCP element. Fetch it at a
+     * higher priority and tell the browser about it before it reaches the
+     * markup. Template decoration images are local and stay lazy.
+     */
+    private function prioritizeLeadPhoto(string $html): string
+    {
+        $lead = null;
+
+        $updated = preg_replace_callback(
+            '~<img\b[^>]*\bsrc="(https://res\.cloudinary\.com/[^"]+)"[^>]*>~i',
+            static function (array $matches) use (&$lead): string {
+                if ($lead !== null) {
+                    return $matches[0];
+                }
+
+                $lead = $matches[1];
+                $tag = preg_replace('~\sloading="lazy"~i', '', $matches[0]) ?? $matches[0];
+
+                if (! str_contains($tag, 'fetchpriority=')) {
+                    $tag = preg_replace('~<img\b~i', '<img fetchpriority="high"', $tag, 1) ?? $tag;
+                }
+
+                return $tag;
+            },
+            $html,
+        );
+
+        if ($updated === null || $lead === null) {
+            return $html;
+        }
+
+        $preload = '<link rel="preload" as="image" href="'.$this->e($lead).'" fetchpriority="high">'."\n";
+
+        return preg_replace('~</head>~i', $preload.'</head>', $updated, 1) ?? $updated;
     }
 
     public function widgetInner(string $html, string $dataId): ?string
@@ -2147,17 +2186,8 @@ JS;
         if ($url === '' || str_contains($url, '/assets/site/img/og-default')) {
             return $url;
         }
-        // Cloudinary delivery URL: add OG-friendly crop/size transform.
-        if (preg_match('~https?://res\.cloudinary\.com/[^/]+/image/upload/(.+)$~i', $url, $m)) {
-            $rest = $m[1];
-            if (str_contains($rest, 'c_fill') || str_contains($rest, 'w_1200')) {
-                return $url;
-            }
 
-            return preg_replace('~/image/upload/~i', '/image/upload/c_fill,g_auto,w_1200,h_630,f_jpg,q_auto/', $url, 1) ?? $url;
-        }
-
-        return $url;
+        return (string) CloudinaryImage::forShare($url);
     }
 
     private function buildJsonLd(InvitationViewData $data, string $title, string $description, ?string $canonical, string $image, string $siteName, bool $isIndexable): ?string

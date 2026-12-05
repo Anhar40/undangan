@@ -14,6 +14,7 @@ use App\Enums\CoupleOrder;
 use App\Models\Invitation;
 use App\Models\Music;
 use App\Models\Template;
+use App\Support\CloudinaryImage;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -795,10 +796,10 @@ class InvitationDataService
         }
 
         if (str_starts_with($path, 'http') || str_starts_with($path, '/')) {
-            return $path;
+            return CloudinaryImage::forBody($path);
         }
 
-        return asset('storage/'.ltrim($path, '/'));
+        return CloudinaryImage::forBody(asset('storage/'.ltrim($path, '/')));
     }
 
     private function fontStack(mixed $value): ?string
