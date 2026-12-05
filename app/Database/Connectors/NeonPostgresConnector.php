@@ -7,7 +7,11 @@ use Illuminate\Database\Connectors\PostgresConnector;
 class NeonPostgresConnector extends PostgresConnector
 {
     /**
-     * Add Neon endpoint option when connecting through Neon pooler/SNI.
+     * Add the Neon endpoint option for clients whose libpq does not send SNI.
+     *
+     * The value must match the first label of the hostname exactly, including
+     * the "-pooler" suffix. Neon rejects the connection when the endpoint
+     * option differs from the TLS SNI, which modern libpq builds send.
      */
     protected function addServerOptions($dsn, array $config)
     {
@@ -73,9 +77,11 @@ class NeonPostgresConnector extends PostgresConnector
         }
 
         if ($host !== '' && str_contains($host, '.neon.tech')) {
-            $first = explode('.', $host)[0] ?? '';
-            $endpoint = preg_replace('/-pooler$/', '', $first);
+            $endpoint = explode('.', $host)[0] ?? '';
 
+            // Keep the full first label (including "-pooler"): libpq sends it
+            // as the SNI, and Neon requires the explicit endpoint option to
+            // match. Older libpq builds that omit SNI accept it as well.
             return $endpoint !== '' ? $endpoint : null;
         }
 
