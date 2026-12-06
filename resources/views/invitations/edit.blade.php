@@ -73,8 +73,12 @@
     @if ($invitation->status === \App\Enums\InvitationStatus::Active)
         <div class="alert alert-success" role="status">
             <div>
-                <strong>Template dapat diganti kapan saja.</strong>
-                <div class="muted small">Undangan aktif tetap dapat mengganti template. Tautan publik, isi, ucapan, dan data RSVP tidak berubah.</div>
+                <strong>Template bisa diganti ke paket yang sama atau lebih murah.</strong>
+                <div class="muted small">
+                    Undangan aktif memakai paket Rp{{ number_format((int) $invitation->price, 0, ',', '.') }}.
+                    Tautan publik, isi, ucapan, dan data RSVP tidak berubah.
+                    Untuk beralih ke template yang lebih mahal, hubungi admin.
+                </div>
             </div>
         </div>
     @endif

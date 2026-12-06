@@ -1,27 +1,81 @@
 @extends('layouts.app')
 
-@section('title', 'Undangan Digital Pernikahan — ' . config('app.name'))
-@section('meta_description', 'INVITE membantu Anda membuat undangan digital pernikahan yang elegan, personal, dan mudah dibagikan.')
+@php
+    $site = \App\Support\Seo::siteName();
+    $previewHours = max(1, (int) config('invitation.preview_hours', 10));
+@endphp
+
+@section('title', 'Undangan Digital Pernikahan — ' . $site)
+@section('meta_description', $site . ' membantu Anda membuat undangan digital pernikahan yang elegan, personal, dan mudah dibagikan.')
 
 @push('head_meta')
 @php
-$site = \App\Models\Setting::get('app_name', config('app.name','INVITE'));
-$base = rtrim((string) config('app.url', url('/')), '/');
+$base = rtrim(\App\Support\Seo::origin(), '/');
+$templatePrices = $templates->map(fn ($template) => (int) $template->price)->filter()->values();
+$lowestPrice = $templatePrices->min();
+$highestPrice = $templatePrices->max();
+
+// The FAQ markup mirrors the visible section below. Search engines only grant
+// the rich result when the answer text exists on the page.
+$faq = [
+    [
+        'q' => 'Berapa lama saya bisa mencoba undangan?',
+        'a' => 'Anda memiliki '.$previewHours.' jam sejak draft dibuat untuk mengedit dan melihat pratinjau. Mengubah isi tidak mengulang waktu tersebut.',
+    ],
+    [
+        'q' => 'Kapan undangan bisa dibagikan?',
+        'a' => 'Setelah pembayaran aktivasi terverifikasi. Halaman status pembayaran bukan bukti pembayaran, dan tautan publik hanya aktif untuk undangan berstatus ACTIVE.',
+    ],
+    [
+        'q' => 'Apakah tamu perlu login?',
+        'a' => 'Tidak. Tamu cukup membuka tautan undangan. Mereka dapat mengisi buku tamu dan RSVP tanpa akun.',
+    ],
+    [
+        'q' => 'Bisakah nama tamu berbeda-beda?',
+        'a' => 'Bisa. Gunakan tautan seperti ?to=Nama+Tamu agar sapaan pada undangan menyesuaikan.',
+    ],
+];
+
 $ld = [
   '@context'=>'https://schema.org',
   '@graph'=>[
     ['@type'=>'Organization','@id'=>$base.'#organization','name'=>$site,'url'=>$base,'logo'=>asset('assets/site/img/brand-mark.svg')],
     ['@type'=>'WebSite','@id'=>$base.'#website','url'=>$base,'name'=>$site,'publisher'=>['@id'=>$base.'#organization'],'inLanguage'=>'id-ID'],
-    ['@type'=>'WebPage','@id'=>$base.'#webpage','url'=>$base.'/','name'=>'Undangan Digital Pernikahan - '.$site,'isPartOf'=>['@id'=>$base.'#website'],'about'=>['@id'=>$base.'#organization'],'inLanguage'=>'id-ID']
+    ['@type'=>'WebPage','@id'=>$base.'/#webpage','url'=>$base.'/','name'=>'Undangan Digital Pernikahan - '.$site,'isPartOf'=>['@id'=>$base.'#website'],'about'=>['@id'=>$base.'#organization'],'inLanguage'=>'id-ID'],
+    ['@type'=>'Service','@id'=>$base.'/#service','name'=>'Undangan Digital Pernikahan','serviceType'=>'Undangan pernikahan digital','provider'=>['@id'=>$base.'#organization'],'areaServed'=>'ID','availableChannel'=>['@type'=>'ServiceChannel','serviceUrl'=>$base.'/templates']],
+    ['@type'=>'BreadcrumbList','@id'=>$base.'/#breadcrumb','itemListElement'=>[
+        ['@type'=>'ListItem','position'=>1,'name'=>'Beranda','item'=>$base.'/'],
+    ]],
+    ['@type'=>'FAQPage','@id'=>$base.'/#faq','mainEntity'=>array_map(static fn (array $item): array => [
+        '@type'=>'Question','name'=>$item['q'],'acceptedAnswer'=>['@type'=>'Answer','text'=>$item['a']],
+    ], $faq)],
   ]
 ];
+
+if ($lowestPrice !== null) {
+    $ld['@graph'][] = [
+        '@type'=>'Offer',
+        '@id'=>$base.'/#offer',
+        'name'=>'Aktivasi undangan digital',
+        'priceCurrency'=>'IDR',
+        'price'=>$lowestPrice,
+        'priceSpecification'=>[
+            '@type'=>'PriceSpecification',
+            'priceCurrency'=>'IDR',
+            'minPrice'=>$lowestPrice,
+            'maxPrice'=>$highestPrice,
+        ],
+        'availability'=>'https://schema.org/InStock',
+        'url'=>$base.'/templates',
+        'seller'=>['@id'=>$base.'#organization'],
+    ];
+}
 @endphp
 <script type="application/ld+json">{!! json_encode($ld, JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT) !!}</script>
 @endpush
 
 @php
     $berandaAsset = fn (string $file): string => asset('assets/beranda/' . rawurlencode($file));
-    $previewHours = max(1, (int) config('invitation.preview_hours', 10));
 @endphp
 
 @section('content')
@@ -33,7 +87,7 @@ $ld = [
     <div class="container hero-inner">
         <div class="hero-copy" data-reveal>
             <span class="eyebrow eyebrow-light">Undangan Digital Pernikahan</span>
-            <h1 class="display-title">Rayakan cinta dalam satu <em>tautan indah</em>.</h1>
+            <h1 class="display-title">Undangan digital pernikahan dalam satu <em>tautan indah</em>.</h1>
             <p class="lead">Buat, personalisasi, dan bagikan undangan digitalmu dengan mudah.</p>
             <div class="hero-actions">
                 <a class="btn btn-primary" href="{{ route('templates.index') }}">Jelajahi Template</a>

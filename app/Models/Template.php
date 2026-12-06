@@ -62,6 +62,20 @@ class Template extends Model
         return $this->hasMany(Invitation::class);
     }
 
+    /**
+     * Public template URLs use the slug ("/templates/tema1/sample") because it
+     * is descriptive and stable. Numeric ids keep working so links that were
+     * already published and the sitemap's earlier entries never break.
+     */
+    public function resolveRouteBinding($value, $field = null)
+    {
+        $value = (string) $value;
+
+        return $this->where('slug', $value)
+            ->when(ctype_digit($value), fn ($query) => $query->orWhere('id', (int) $value))
+            ->first();
+    }
+
     public function scopeActive($query)
     {
         return $query->where('status', 'active');

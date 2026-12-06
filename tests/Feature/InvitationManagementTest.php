@@ -8,6 +8,7 @@ use App\Enums\Role;
 use App\Enums\UserStatus;
 use App\Models\Invitation;
 use App\Models\Template;
+use App\Models\Transaction;
 use App\Models\User;
 use App\Support\IndonesianBanks;
 use Database\Seeders\TemplateSeeder;
@@ -58,7 +59,7 @@ class InvitationManagementTest extends TestCase
         $this->assertSame(9, substr_count($html, 'data-section-title="'));
         $this->assertSame(9, substr_count($html, 'class="btn btn-primary save-section"'));
         foreach ($keys as $key) {
-            $this->assertStringContainsString('data-section-panel="' . $key . '"', $html);
+            $this->assertStringContainsString('data-section-panel="'.$key.'"', $html);
         }
 
         $response
@@ -101,7 +102,7 @@ class InvitationManagementTest extends TestCase
         $this->assertSame(1, substr_count($html, 'name="settings[gift_address]"'));
         $this->assertStringContainsString('bank-mark', $html);
         foreach (IndonesianBanks::all() as $bank) {
-            $this->assertStringContainsString('data-value="' . $bank['name'] . '"', $html);
+            $this->assertStringContainsString('data-value="'.$bank['name'].'"', $html);
         }
     }
 
@@ -132,7 +133,9 @@ class InvitationManagementTest extends TestCase
         $this->assertSame('tema2', $invitation->template_snapshot['renderer']);
         $this->assertFalse($invitation->templateIsLocked());
 
-        $invitation->update(['title' => 'Judul Yang Dibagikan', 'price' => 123456]);
+        // The paid package becomes the ceiling for later switches, so it must
+        // cover the template the customer moves back to.
+        $invitation->update(['title' => 'Judul Yang Dibagikan', 'price' => 200000]);
         $this->activate($invitation);
 
         $slug = $invitation->slug;
@@ -152,7 +155,7 @@ class InvitationManagementTest extends TestCase
         $this->assertSame('tema1', $invitation->template_snapshot['renderer']);
         $this->assertSame('Judul Yang Dibagikan', $invitation->title);
         $this->assertSame($slug, $invitation->slug);
-        $this->assertSame(123456, (int) $invitation->price);
+        $this->assertSame(200000, (int) $invitation->price);
         $this->assertSame(InvitationStatus::Active, $invitation->status);
         $this->assertSame(PaymentStatus::Settlement, $invitation->payment_status);
         $this->assertSame($activatedAt, $invitation->activated_at?->toIso8601String());
@@ -201,12 +204,177 @@ class InvitationManagementTest extends TestCase
         $this->assertSame('tema1', $invitation->fresh()->template_snapshot['renderer']);
     }
 
+    public function test_active_invitation_cannot_switch_to_a_more_expensive_template(): void
+    {
+        $user = $this->customer('ceiling-owner@example.test');
+        $cheap = Template::firstWhere('slug', 'tema7');
+        $cheap->update(['price' => 35000]);
+        $expensive = Template::firstWhere('slug', 'tema1');
+        $expensive->update(['price' => 100000]);
+
+        $invitation = $this->createInvitation($user, $cheap);
+        $this->activate($invitation);
+
+        // The catalog shows every price and flags the unaffordable template
+        // instead of offering a button that would silently downgrade revenue.
+        $this->actingAs($user)
+            ->get(route('invitations.templates.index', $invitation))
+            ->assertOk()
+            ->assertSee('Rp100.000')
+            ->assertSee('Rp35.000')
+            ->assertSee('Perlu upgrade')
+            ->assertDontSee('name="template_id" value="'.$expensive->id.'"', false);
+
+        $this->actingAs($user)
+            ->post(route('invitations.templates.switch', $invitation), [
+                'template_id' => $expensive->id,
+            ])
+            ->assertSessionHasErrors('template');
+
+        $invitation->refresh();
+
+        $this->assertSame($cheap->id, (int) $invitation->template_id);
+        $this->assertSame(35000, (int) $invitation->price);
+        $this->assertSame('tema7', $invitation->template_snapshot['renderer']);
+    }
+
+    public function test_active_invitation_may_switch_to_a_cheaper_template_and_keep_its_ceiling(): void
+    {
+        $user = $this->customer('ceiling-cheaper@example.test');
+        $expensive = Template::firstWhere('slug', 'tema1');
+        $expensive->update(['price' => 100000]);
+        $cheap = Template::firstWhere('slug', 'tema2');
+        $cheap->update(['price' => 75000]);
+
+        $invitation = $this->createInvitation($user, $expensive);
+        $this->activate($invitation);
+
+        $this->actingAs($user)
+            ->post(route('invitations.templates.switch', $invitation), [
+                'template_id' => $cheap->id,
+            ])
+            ->assertRedirect(route('invitations.edit', $invitation));
+
+        $invitation->refresh();
+
+        $this->assertSame('tema2', $invitation->template_snapshot['renderer']);
+        // The paid package stays the recorded price, not the cheaper template.
+        $this->assertSame(100000, (int) $invitation->price);
+
+        // Because the price was not lowered, moving back is still allowed.
+        $this->actingAs($user)
+            ->post(route('invitations.templates.switch', $invitation), [
+                'template_id' => $expensive->id,
+            ])
+            ->assertRedirect(route('invitations.edit', $invitation));
+
+        $this->assertSame('tema1', $invitation->fresh()->template_snapshot['renderer']);
+    }
+
+    public function test_unpaid_invitation_reprices_when_the_template_changes(): void
+    {
+        $user = $this->customer('reprice-owner@example.test');
+        $cheap = Template::firstWhere('slug', 'tema7');
+        $cheap->update(['price' => 35000]);
+        $expensive = Template::firstWhere('slug', 'tema1');
+        $expensive->update(['price' => 100000]);
+
+        $invitation = $this->createInvitation($user, $cheap);
+        $this->assertSame(35000, (int) $invitation->price);
+
+        $this->actingAs($user)
+            ->post(route('invitations.templates.switch', $invitation), [
+                'template_id' => $expensive->id,
+            ])
+            ->assertRedirect(route('invitations.edit', $invitation));
+
+        $this->assertSame(100000, (int) $invitation->fresh()->price);
+    }
+
+    public function test_pending_order_for_the_old_price_is_cancelled_by_a_template_change(): void
+    {
+        $user = $this->customer('pending-switch@example.test');
+        $cheap = Template::firstWhere('slug', 'tema7');
+        $cheap->update(['price' => 35000]);
+        $expensive = Template::firstWhere('slug', 'tema1');
+        $expensive->update(['price' => 100000]);
+
+        $invitation = $this->createInvitation($user, $cheap);
+        $invitation->update([
+            'status' => InvitationStatus::PendingPayment,
+            'payment_status' => PaymentStatus::Pending,
+        ]);
+
+        $order = Transaction::create([
+            'user_id' => $user->id,
+            'invitation_id' => $invitation->id,
+            'order_id' => 'UD-PENDING-SWITCH-1',
+            'idempotency_key' => 'pending-switch-key',
+            'gross_amount' => 35000,
+            'original_amount' => 35000,
+            'payment_method' => 'qris',
+            'payment_type' => 'qris',
+            'payment_label' => 'QRIS',
+            'transaction_status' => PaymentStatus::Pending,
+        ]);
+
+        $this->actingAs($user)
+            ->post(route('invitations.templates.switch', $invitation), [
+                'template_id' => $expensive->id,
+            ])
+            ->assertRedirect(route('invitations.edit', $invitation));
+
+        $order->refresh();
+
+        $this->assertSame(PaymentStatus::Cancel, $order->transaction_status);
+        $this->assertTrue($order->wasReplacedForTemplateChange());
+        $this->assertTrue($order->isAbandoned());
+        $this->assertSame(100000, (int) $invitation->fresh()->price);
+    }
+
+    public function test_pending_order_survives_a_switch_between_templates_with_the_same_price(): void
+    {
+        $user = $this->customer('pending-same-price@example.test');
+        $first = Template::firstWhere('slug', 'tema7');
+        $first->update(['price' => 35000]);
+        $second = Template::firstWhere('slug', 'tema10');
+        $second->update(['price' => 35000]);
+
+        $invitation = $this->createInvitation($user, $first);
+        $invitation->update([
+            'status' => InvitationStatus::PendingPayment,
+            'payment_status' => PaymentStatus::Pending,
+        ]);
+
+        $order = Transaction::create([
+            'user_id' => $user->id,
+            'invitation_id' => $invitation->id,
+            'order_id' => 'UD-PENDING-SAME-PRICE-1',
+            'idempotency_key' => 'pending-same-price-key',
+            'gross_amount' => 35000,
+            'original_amount' => 35000,
+            'payment_method' => 'qris',
+            'payment_type' => 'qris',
+            'payment_label' => 'QRIS',
+            'transaction_status' => PaymentStatus::Pending,
+        ]);
+
+        $this->actingAs($user)
+            ->post(route('invitations.templates.switch', $invitation), [
+                'template_id' => $second->id,
+            ])
+            ->assertRedirect(route('invitations.edit', $invitation));
+
+        $this->assertSame(PaymentStatus::Pending, $order->fresh()->transaction_status);
+        $this->assertSame(35000, (int) $invitation->fresh()->price);
+    }
+
     public function test_custom_slug_keeps_old_link_alive_and_rejects_reserved_or_taken_slugs(): void
     {
         $user = $this->customer();
         $invitation = $this->createInvitation($user);
         $oldSlug = $invitation->slug;
-        $newSlug = 'undangan-' . uniqid();
+        $newSlug = 'undangan-'.uniqid();
 
         $this->actingAs($user)
             ->patchJson(route('invitations.update', $invitation), [
@@ -224,7 +392,7 @@ class InvitationManagementTest extends TestCase
             'invitation_id' => $invitation->id,
         ]);
 
-        $redirect = $this->get('/u/' . $oldSlug . '?to=' . rawurlencode('Budi Santoso'));
+        $redirect = $this->get('/u/'.$oldSlug.'?to='.rawurlencode('Budi Santoso'));
 
         $redirect->assertStatus(301);
 
@@ -234,12 +402,12 @@ class InvitationManagementTest extends TestCase
         $this->assertStringContainsString('to=Budi', $location);
 
         $this->actingAs($user)
-            ->getJson(route('invitations.slug.check', $invitation) . '?slug=admin')
+            ->getJson(route('invitations.slug.check', $invitation).'?slug=admin')
             ->assertOk()
             ->assertJson(['available' => false]);
 
         $this->actingAs($user)
-            ->getJson(route('invitations.slug.check', $invitation) . '?slug=' . $newSlug . '-baru')
+            ->getJson(route('invitations.slug.check', $invitation).'?slug='.$newSlug.'-baru')
             ->assertOk()
             ->assertJson(['available' => true]);
 
@@ -287,7 +455,7 @@ class InvitationManagementTest extends TestCase
 
         $this->activate($invitation);
 
-        $redirect = $this->get('/u/' . $oldSlug);
+        $redirect = $this->get('/u/'.$oldSlug);
 
         $redirect->assertStatus(301);
         $this->assertStringStartsWith(route('invitation.show', 'anhar-dan-ika'), (string) $redirect->headers->get('Location'));
@@ -483,7 +651,7 @@ class InvitationManagementTest extends TestCase
         $invitation->refresh();
         $this->activate($invitation);
 
-        $this->get(route('invitation.show', $invitation->slug, false) . '?to=' . rawurlencode('Budi'))
+        $this->get(route('invitation.show', $invitation->slug, false).'?to='.rawurlencode('Budi'))
             ->assertOk()
             ->assertSee('Andi Wijaya')
             ->assertSee('Sari Dewi')
@@ -510,7 +678,7 @@ class InvitationManagementTest extends TestCase
         return User::create([
             'name' => 'Customer Test',
             'email' => $email,
-            'google_id' => 'google-' . $email,
+            'google_id' => 'google-'.$email,
             'role' => Role::Customer,
             'status' => UserStatus::Active,
         ]);

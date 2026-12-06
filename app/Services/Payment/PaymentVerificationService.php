@@ -7,11 +7,11 @@ use App\Enums\InvitationStatus;
 use App\Enums\PaymentStatus;
 use App\Exceptions\Payment\AmountMismatchException;
 use App\Exceptions\Payment\InvalidSignatureException;
-use App\Services\Concerns\RetriesDeadlocks;
 use App\Models\ActivityLog;
 use App\Models\Invitation;
 use App\Models\Transaction;
 use App\Models\Voucher;
+use App\Services\Concerns\RetriesDeadlocks;
 use Carbon\Carbon;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Log;
@@ -110,10 +110,10 @@ class PaymentVerificationService
                 $transaction->increment('notification_count');
             }
 
-            // An order the customer explicitly abandoned when changing method
-            // is never allowed to activate the invitation, even if the
-            // provider reports a late settlement for it.
-            if ($transaction->wasReplacedForMethodChange() && $paymentStatus->isSuccessful()) {
+            // An order the customer explicitly abandoned (payment method or
+            // template price change) is never allowed to activate the
+            // invitation, even if the provider reports a late settlement.
+            if ($transaction->isAbandoned() && $paymentStatus->isSuccessful()) {
                 $storedStatus = $this->storedStatus($transaction, PaymentStatus::Cancel);
                 $log = $this->logContext($transaction->refresh(), $storedStatus, false, true);
                 Log::info('payment.replaced_order_ignored', $log);
@@ -194,7 +194,7 @@ class PaymentVerificationService
                         'action' => 'invitation.activated',
                         'subject_type' => 'invitation',
                         'subject_id' => $invitation->id,
-                        'description' => 'Undangan ' . $invitation->slug . ' aktif setelah pembayaran terverifikasi.',
+                        'description' => 'Undangan '.$invitation->slug.' aktif setelah pembayaran terverifikasi.',
                         'ip_address' => request()->ip(),
                     ]);
                 }
@@ -205,7 +205,7 @@ class PaymentVerificationService
                         'action' => 'payment.access_revoked',
                         'subject_type' => 'invitation',
                         'subject_id' => $invitation->id,
-                        'description' => 'Akses publik undangan ' . $invitation->slug . ' dicabut setelah pembayaran dibatalkan.',
+                        'description' => 'Akses publik undangan '.$invitation->slug.' dicabut setelah pembayaran dibatalkan.',
                         'ip_address' => request()->ip(),
                     ]);
                 }
@@ -216,7 +216,7 @@ class PaymentVerificationService
                         'action' => 'payment.suspended_not_reactivated',
                         'subject_type' => 'invitation',
                         'subject_id' => $invitation->id,
-                        'description' => 'Pembayaran terverifikasi untuk undangan ' . $invitation->slug . ' tidak mengaktifkan ulang status SUSPENDED.',
+                        'description' => 'Pembayaran terverifikasi untuk undangan '.$invitation->slug.' tidak mengaktifkan ulang status SUSPENDED.',
                         'ip_address' => request()->ip(),
                     ]);
                 }
@@ -291,7 +291,7 @@ class PaymentVerificationService
             return null;
         }
 
-        return $matches[1] . '.' . str_pad($matches[2] ?? '', 2, '0');
+        return $matches[1].'.'.str_pad($matches[2] ?? '', 2, '0');
     }
 
     private function parseDate(mixed $value): ?Carbon

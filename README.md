@@ -62,6 +62,15 @@ Copy `.env.example` to `.env` and set values for your environment. **Never commi
 
 - `APP_NAME`, `APP_ENV`, `APP_KEY`, `APP_DEBUG`, `APP_URL`
 - `APP_TIMEZONE` (default `Asia/Makassar`)
+- `APP_CANONICAL_URL` — the one host used by canonical links, `og:url` and the sitemap. Defaults to `APP_URL`. Set it to the domain that should rank (for example the `www` variant) when several hosts serve the app.
+- `APP_ALTERNATE_HOSTS` — comma separated extra hosts (preview deployments) whose URLs are rewritten to the canonical origin.
+
+### SEO
+
+- `robots.txt` and `/sitemap.xml` are served by the app. The sitemap lists only indexable pages: the home page, the template catalog and published invitations.
+- Template demo pages (`/templates/{slug}/sample`) are deliberately `noindex`; they are previews for prospective customers.
+- Home, catalog and invitations carry canonical, Open Graph, Twitter card and JSON-LD (`Organization`, `WebSite`, `FAQPage`, `BreadcrumbList`, `Offer`, `ItemList`).
+- After deploying a new domain, verify it in Google Search Console and submit `/sitemap.xml`.
 
 ### PostgreSQL
 
@@ -172,6 +181,8 @@ Deployment files:
 Set these in Vercel Project Settings (values only, no secrets in repo):
 
 - `APP_NAME`, `APP_ENV=production`, `APP_KEY`, `APP_DEBUG=false`, `APP_URL=https://your-domain`
+- `APP_CANONICAL_URL=https://www.your-domain` (the host that should rank)
+- `APP_ALTERNATE_HOSTS=your-project.vercel.app` (preview host)
 - `APP_TIMEZONE=Asia/Makassar`
 - `DB_CONNECTION=pgsql`
 - `DATABASE_URL` (managed PostgreSQL connection string)

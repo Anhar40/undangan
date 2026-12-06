@@ -99,7 +99,68 @@ abstract class AbstractTemplateRenderer
             $hiddenWidgets,
         );
 
-        return $this->applyCssBackgrounds($html, $data);
+        return $this->applyBackgroundFocalCss($this->applyCssBackgrounds($html, $data), $data);
+    }
+
+    /**
+     * Elementor builds each background slideshow slide in JavaScript from the
+     * gallery data and ignores that item's `background_position`, while the
+     * template stylesheet pins every slide to "center center". A stored focal
+     * point therefore only takes effect through a stylesheet override on the
+     * slide element. Only the position is touched, so the native slideshow,
+     * its images and its animation stay exactly as authored.
+     */
+    private function applyBackgroundFocalCss(string $html, InvitationViewData $data): string
+    {
+        if ($data->sample) {
+            return $html;
+        }
+
+        $count = preg_match_all(
+            '~<[a-z0-9]+[^>]*data-focal-group="backgrounds"[^>]*>~i',
+            $html,
+            $tags,
+        );
+
+        if ($count === false || $count === 0) {
+            return $html;
+        }
+
+        // Templates that paint a photo background from their own stylesheet
+        // already receive the position in applyCssBackgrounds().
+        $handled = array_values($this->cssBackgroundIds());
+        $css = '';
+
+        foreach ($tags[0] as $tag) {
+            if (! preg_match('~data-id="([^"]+)"~i', $tag, $idMatch)) {
+                continue;
+            }
+
+            $id = $idMatch[1];
+
+            if (in_array($id, $handled, true)) {
+                continue;
+            }
+
+            $key = preg_match('~data-focal-key="([^"]*)"~i', $tag, $keyMatch) ? $keyMatch[1] : '';
+            $focal = $data->photoPosition('backgrounds', $key);
+
+            if ($focal === null) {
+                continue;
+            }
+
+            $safeId = preg_replace('/[^a-zA-Z0-9_-]/', '', $id) ?? '';
+
+            if ($safeId === '') {
+                continue;
+            }
+
+            $css .= 'body .elementor-element.elementor-element-'.$safeId
+                .' .elementor-background-slideshow__slide__image{background-position:'
+                .$this->cssBackgroundPosition($focal).'!important}';
+        }
+
+        return $this->rewriter->appendHeadStyle($html, $css);
     }
 
     /**

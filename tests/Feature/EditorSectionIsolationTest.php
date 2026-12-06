@@ -15,6 +15,7 @@ use Database\Seeders\TemplateSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
 /**
@@ -166,7 +167,7 @@ class EditorSectionIsolationTest extends TestCase
                 'father_name' => 'Ayah',
                 'mother_name' => 'Ibu',
                 'instagram' => '@ahmad',
-                'social_links' => "Facebook|https://facebook.com/ahmad",
+                'social_links' => 'Facebook|https://facebook.com/ahmad',
             ],
         ])->assertOk();
 
@@ -230,7 +231,7 @@ class EditorSectionIsolationTest extends TestCase
             ->get(route('invitations.edit', $invitation))
             ->assertOk()
             ->assertSee('id="editor-form"', false)
-            ->assertSee('Template dapat diganti kapan saja.')
+            ->assertSee('Template bisa diganti ke paket yang sama atau lebih murah.')
             ->assertSee('class="btn btn-primary save-section"', false);
 
         $this->patchSection($user, $invitation, [
@@ -320,8 +321,8 @@ class EditorSectionIsolationTest extends TestCase
     {
         $user = User::create([
             'name' => 'Customer Isolation',
-            'email' => 'isolation-' . uniqid() . '@example.test',
-            'google_id' => 'google-' . uniqid(),
+            'email' => 'isolation-'.uniqid().'@example.test',
+            'google_id' => 'google-'.uniqid(),
             'role' => Role::Customer,
             'status' => UserStatus::Active,
         ]);
@@ -337,7 +338,7 @@ class EditorSectionIsolationTest extends TestCase
         $files = [];
 
         for ($index = 1; $index <= $count; $index++) {
-            $files[] = UploadedFile::fake()->image('galeri-' . $index . '.jpg', 800, 600);
+            $files[] = UploadedFile::fake()->image('galeri-'.$index.'.jpg', 800, 600);
         }
 
         $this->patchSection($user, $invitation, [
@@ -348,7 +349,7 @@ class EditorSectionIsolationTest extends TestCase
     }
 
     /** @param array<string, mixed> $payload */
-    private function patchSection(User $user, Invitation $invitation, array $payload): \Illuminate\Testing\TestResponse
+    private function patchSection(User $user, Invitation $invitation, array $payload): TestResponse
     {
         $payload['title'] = $payload['title'] ?? $invitation->title;
 
@@ -356,7 +357,7 @@ class EditorSectionIsolationTest extends TestCase
     }
 
     /** @param array<string, mixed> $payload */
-    private function patchPayload(User $user, Invitation $invitation, array $payload): \Illuminate\Testing\TestResponse
+    private function patchPayload(User $user, Invitation $invitation, array $payload): TestResponse
     {
         return $this->actingAs($user)->patch(
             route('invitations.update', $invitation),

@@ -6,6 +6,7 @@ use App\Data\InvitationViewData;
 use App\Models\Setting;
 use App\Models\Template;
 use App\Support\CloudinaryImage;
+use App\Support\Seo;
 use Carbon\Carbon;
 
 class HtmlRewriter
@@ -1179,6 +1180,12 @@ class HtmlRewriter
         $canonical = ($shareUrl !== '' && $shareUrl !== '#') ? $this->absoluteUrl($shareUrl) : null;
         if (! $canonical && ! app()->runningInConsole()) {
             $canonical = $this->absoluteUrl(request()->url());
+        }
+
+        // Preview deployments and the www/non-www variants must not compete
+        // with the real domain, so the canonical always names one origin.
+        if ($canonical !== null) {
+            $canonical = Seo::canonicalUrl($canonical);
         }
 
         $fallbackCover = '';

@@ -11,6 +11,8 @@
         'gift' => 'Amplop', 'live_stream' => 'Live Streaming', 'countdown' => 'Hitung Mundur',
     ];
     $currentTemplateId = (int) ($invitation->template_id ?? 0);
+    $paidCeiling = $paidCeiling ?? null;
+    $switchable = $switchable ?? [];
 @endphp
 <div class="container">
     <div class="page-head">
@@ -20,9 +22,13 @@
             <p class="muted">
                 Template menentukan tampilan dan bagian yang tersedia pada undangan
                 <strong>{{ $invitation->title }}</strong>.
-                @if ($canSwitchTemplate)
-                    Anda dapat mengganti template kapan saja, termasuk setelah undangan aktif.
-                    Tautan publik undangan tetap sama.
+                @if ($paidCeiling !== null)
+                    Undangan ini sudah aktif dengan paket
+                    <strong>Rp{{ number_format($paidCeiling, 0, ',', '.') }}</strong>,
+                    jadi Anda dapat berganti ke template dengan harga sama atau lebih murah.
+                @elseif ($canSwitchTemplate)
+                    Anda dapat mengganti template kapan saja sebelum undangan diaktifkan.
+                    Harga aktivasi mengikuti template yang dipilih.
                 @else
                     Template tidak dapat diganti pada status undangan ini.
                 @endif
@@ -33,12 +39,23 @@
         </div>
     </div>
 
-    @if ($invitation->status === \App\Enums\InvitationStatus::Active)
+    @if ($errors->any())
+        <div class="alert alert-error" role="alert">
+            <div>
+                <strong>Template tidak dapat diganti.</strong>
+                <div class="muted small">{{ $errors->first() }}</div>
+            </div>
+        </div>
+    @endif
+
+    @if ($paidCeiling !== null)
         <div class="alert alert-success" role="status">
             <div>
                 <strong>Undangan aktif tetap bisa mengganti template.</strong>
                 <div class="muted small">
-                    Tautan publik, isi undangan, ucapan, dan data RSVP tidak berubah. Template baru langsung dipakai saat tampilan undangan dibuka kembali.
+                    Paket aktif Anda Rp{{ number_format($paidCeiling, 0, ',', '.') }}.
+                    Tautan publik, isi undangan, ucapan, dan data RSVP tidak berubah.
+                    Template yang lebih mahal dari paket Anda memerlukan upgrade melalui admin.
                 </div>
             </div>
         </div>
@@ -54,6 +71,8 @@
             @foreach ($templates as $template)
                 @php
                     $isCurrent = (int) $template->id === $currentTemplateId;
+                    $isSwitchable = (bool) ($switchable[$template->id] ?? false);
+                    $isUpgrade = $paidCeiling !== null && (int) $template->price > $paidCeiling;
                     $enabled = collect($template->features())
                         ->filter(fn ($enabled) => (bool) $enabled)
                         ->keys()
@@ -83,11 +102,20 @@
                                 @endif
                             @endforeach
                         </div>
+                        <div class="price">
+                            Rp{{ number_format((int) $template->price, 0, ',', '.') }}
+                            <small>{{ $isCurrent && $paidCeiling !== null ? 'Harga template saat ini' : 'Biaya aktivasi sekali bayar' }}</small>
+                        </div>
                         <div class="actions">
                             <a class="btn btn-secondary btn-small" href="{{ route('templates.sample', $template) }}" target="_blank" rel="noopener">Lihat Demo</a>
                             @if ($isCurrent)
                                 <span class="btn btn-light btn-small is-disabled" aria-disabled="true">Sedang dipakai</span>
                             @elseif (! $canSwitchTemplate)
+                                <span class="btn btn-light btn-small is-disabled" aria-disabled="true">Tidak tersedia</span>
+                            @elseif ($isUpgrade)
+                                <span class="btn btn-light btn-small is-disabled" aria-disabled="true">Perlu upgrade</span>
+                                <span class="muted small">Lebih mahal dari paket Anda. Hubungi admin.</span>
+                            @elseif (! $isSwitchable)
                                 <span class="btn btn-light btn-small is-disabled" aria-disabled="true">Tidak tersedia</span>
                             @else
                                 <form method="POST"
@@ -112,6 +140,11 @@
             <div class="muted small">
                 Isi undangan Anda tetap tersimpan, baik sebelum maupun sesudah aktivasi. Bagian yang tidak didukung template baru akan disembunyikan,
                 dan latar khusus yang tidak memiliki slot pada template baru tidak akan ditampilkan.
+                @if ($paidCeiling !== null)
+                    Harga paket tidak berubah saat Anda beralih ke template yang lebih murah, sehingga Anda masih bisa kembali ke template semula.
+                @else
+                    Harga aktivasi mengikuti template terakhir yang dipilih dan dikunci saat pembayaran berhasil.
+                @endif
             </div>
         </div>
     </div>

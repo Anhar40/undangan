@@ -90,6 +90,24 @@ class Transaction extends Model
         return (bool) ($this->midtrans_response['cancelled_for_method_change'] ?? false);
     }
 
+    /** True when the package changed price and this order no longer bills it. */
+    public function wasReplacedForTemplateChange(): bool
+    {
+        return (bool) ($this->midtrans_response['cancelled_for_template_change'] ?? false);
+    }
+
+    /**
+     * The customer abandoned this order locally: another payment method or a
+     * template with a different price. Such an order must never activate an
+     * invitation, even if the provider reports a late settlement.
+     */
+    public function isAbandoned(): bool
+    {
+        return $this->wasReplacedForMethodChange()
+            || $this->wasReplacedForTemplateChange()
+            || (bool) ($this->midtrans_response['cancelled_for_amount_change'] ?? false);
+    }
+
     public function scopeSuccessful($query)
     {
         return $query->whereIn('transaction_status', [

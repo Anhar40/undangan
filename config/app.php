@@ -56,6 +56,36 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Canonical Origin
+    |--------------------------------------------------------------------------
+    |
+    | Every SEO URL (canonical link, og:url, sitemap) must point at one host.
+    | The app may be reachable through several hosts (a custom domain, its www
+    | variant and a preview deployment); without a single canonical origin
+    | search engines treat them as competing duplicates. Defaults to APP_URL.
+    |
+    */
+
+    'canonical_url' => env('APP_CANONICAL_URL', env('APP_URL', 'http://localhost')),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Alternate Hosts
+    |--------------------------------------------------------------------------
+    |
+    | Extra hostnames that serve this application (for example a preview
+    | deployment). Their URLs are rewritten to the canonical origin so they are
+    | never indexed as separate copies. Comma separated in APP_ALTERNATE_HOSTS.
+    |
+    */
+
+    'alternate_hosts' => array_values(array_filter(array_map(
+        'trim',
+        explode(',', (string) env('APP_ALTERNATE_HOSTS', '')),
+    ))),
+
+    /*
+    |--------------------------------------------------------------------------
     | Application Timezone
     |--------------------------------------------------------------------------
     |

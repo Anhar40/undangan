@@ -1,8 +1,46 @@
 @extends(auth()->check() ? 'layouts.customer' : 'layouts.app')
 
-@section('title', 'Katalog Template — ' . config('app.name'))
-@section('meta_description', 'Jelajahi katalog template undangan digital INVITE dan pilih desain terbaik untuk hari istimewa Anda.')
+@php
+    $catalogSiteName = \App\Support\Seo::siteName();
+@endphp
+
+@section('title', 'Katalog Template Undangan Digital — ' . $catalogSiteName)
+@section('meta_description', 'Jelajahi katalog template undangan digital ' . $catalogSiteName . ' dan pilih desain terbaik untuk hari istimewa Anda.')
 @section('customer_section', 'Katalog Template')
+
+@push('head_meta')
+@php
+$catalogBase = rtrim(\App\Support\Seo::origin(), '/');
+$catalogItems = $templates->values()->map(static fn ($template, int $index): array => [
+    '@type' => 'ListItem',
+    'position' => $index + 1,
+    'item' => [
+        '@type' => 'Product',
+        'name' => $template->name,
+        'description' => trim((string) $template->description) !== '' ? $template->description : 'Template undangan digital '.$template->name,
+        'category' => $template->category,
+        'url' => $catalogBase.'/templates/'.$template->slug.'/sample',
+        'offers' => [
+            '@type' => 'Offer',
+            'price' => (int) $template->price,
+            'priceCurrency' => 'IDR',
+            'availability' => 'https://schema.org/InStock',
+            'url' => $catalogBase.'/templates',
+        ],
+    ],
+])->all();
+
+$catalogLd = [
+    '@context' => 'https://schema.org',
+    '@type' => 'ItemList',
+    'name' => 'Katalog Template Undangan Digital',
+    'url' => $catalogBase.'/templates',
+    'numberOfItems' => count($catalogItems),
+    'itemListElement' => $catalogItems,
+];
+@endphp
+<script type="application/ld+json">{!! json_encode($catalogLd, JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT) !!}</script>
+@endpush
 
 @section('content')
 @php

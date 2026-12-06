@@ -89,7 +89,13 @@
                             <span class="pill status-{{ strtolower($invitation->status?->value ?? 'draft') }}">{{ $invitation->status?->label() }}</span>
                             <span class="pill pill-light">Pembayaran: {{ $invitation->payment_status?->value }}</span>
                             <span class="pill {{ Auth::user()->can('switchTemplate', $invitation) ? 'pill-light' : 'pill-warning' }}">
-                                {{ Auth::user()->can('switchTemplate', $invitation) ? 'Template bisa diganti' : 'Template tidak tersedia' }}
+                                @if (! Auth::user()->can('switchTemplate', $invitation))
+                                    Template tidak tersedia
+                                @elseif ($invitation->status === \App\Enums\InvitationStatus::Active)
+                                    Template bisa diganti (harga sama atau lebih murah)
+                                @else
+                                    Template bisa diganti
+                                @endif
                             </span>
                             @if ($invitation->isPreviewExpired())
                                 <span class="pill pill-danger">Pratinjau berakhir</span>

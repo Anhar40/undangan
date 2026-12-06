@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Contracts\PaymentGateway;
 use App\Data\PaymentRequestData;
 use App\Data\PaymentResponseData;
+use App\Enums\EventType;
 use App\Enums\InvitationStatus;
 use App\Enums\PaymentStatus;
 use App\Enums\Role;
@@ -33,7 +34,7 @@ class PaymentFlowTest extends TestCase
         config()->set('services.midtrans.client_key', 'test-client-key');
         config()->set('services.midtrans.notification_url', 'https://app.test/payment/notification');
 
-        $this->gateway = new FakePaymentGateway();
+        $this->gateway = new FakePaymentGateway;
         $this->app->instance(PaymentGateway::class, $this->gateway);
     }
 
@@ -52,7 +53,7 @@ class PaymentFlowTest extends TestCase
         $this->actingAs($owner)
             ->get(route('invitations.activation', $invitation))
             ->assertOk()
-            ->assertSee('Rp' . number_format((int) $invitation->price, 0, ',', '.'))
+            ->assertSee('Rp'.number_format((int) $invitation->price, 0, ',', '.'))
             ->assertSee('Buat Pembayaran');
 
         $this->actingAs($owner)
@@ -408,6 +409,53 @@ class PaymentFlowTest extends TestCase
         $this->assertSame(PaymentStatus::Cancel, $old->fresh()->transaction_status);
     }
 
+    public function test_late_settlement_for_an_order_cancelled_by_a_template_change_does_not_activate(): void
+    {
+        $user = $this->customer('template-cancel@example.test');
+
+        $cheap = Template::firstWhere('slug', 'tema7');
+        $cheap->update(['price' => 35000]);
+        $expensive = Template::firstWhere('slug', 'tema1');
+        $expensive->update(['price' => 100000]);
+
+        // Payment only starts for an invitation that already has real data.
+        $this->actingAs($user)->post(route('templates.select', $cheap));
+        $invitation = Invitation::where('user_id', $user->id)->latest('id')->firstOrFail();
+        $invitation->groom()->create(['full_name' => 'Ahmad Fauzi']);
+        $invitation->bride()->create(['full_name' => 'Siti Aisyah']);
+        $invitation->events()->create([
+            'event_type' => EventType::Akad,
+            'title' => 'Akad Nikah',
+            'event_date' => now()->addDays(30)->toDateString(),
+            'start_time' => '08:00:00',
+        ]);
+
+        // The order bills the cheap template, then the customer picks a more
+        // expensive one before paying.
+        $old = $this->startPayment($user, $invitation);
+
+        $this->actingAs($user)
+            ->post(route('invitations.templates.switch', $invitation), [
+                'template_id' => $expensive->id,
+            ])
+            ->assertRedirect(route('invitations.edit', $invitation));
+
+        $this->assertSame(100000, (int) $invitation->fresh()->price);
+        $this->assertTrue($old->fresh()->wasReplacedForTemplateChange());
+
+        // Paying the abandoned 35.000 order must never activate the 100.000
+        // package, so the customer cannot underpay by keeping the old bill.
+        $this->postJson(route('payment.notification'), $this->signedPayload($old->fresh(), 'settlement'))
+            ->assertOk()
+            ->assertJsonPath('activated', false)
+            ->assertJsonPath('stale', true);
+
+        $invitation->refresh();
+
+        $this->assertSame(InvitationStatus::PendingPayment, $invitation->status);
+        $this->assertSame(PaymentStatus::Cancel, $old->fresh()->transaction_status);
+    }
+
     private function startPayment(User $user, Invitation $invitation): Transaction
     {
         $this->actingAs($user)
@@ -439,7 +487,7 @@ class PaymentFlowTest extends TestCase
             'gross_amount' => $grossAmount,
             'transaction_status' => $status,
             'transaction_time' => now()->toIso8601String(),
-            'transaction_id' => 'midtrans-' . $transaction->id,
+            'transaction_id' => 'midtrans-'.$transaction->id,
             'payment_type' => $providerType ?? 'qris',
         ];
 
@@ -465,7 +513,7 @@ class PaymentFlowTest extends TestCase
         $invitation->groom()->create(['full_name' => 'Ahmad Fauzi']);
         $invitation->bride()->create(['full_name' => 'Siti Aisyah']);
         $invitation->events()->create([
-            'event_type' => \App\Enums\EventType::Akad,
+            'event_type' => EventType::Akad,
             'title' => 'Akad Nikah',
             'event_date' => now()->addDays(30)->toDateString(),
             'start_time' => '08:00:00',
@@ -479,7 +527,7 @@ class PaymentFlowTest extends TestCase
         return User::create([
             'name' => 'Customer Test',
             'email' => $email,
-            'google_id' => 'google-' . $email,
+            'google_id' => 'google-'.$email,
             'role' => Role::Customer,
             'status' => UserStatus::Active,
         ]);
@@ -508,9 +556,9 @@ class FakePaymentGateway implements PaymentGateway
         }
 
         return new PaymentResponseData(
-            token: 'snap-token-' . $request->orderId,
-            redirectUrl: 'https://midtrans.test/' . $request->orderId,
-            raw: ['token' => 'snap-token-' . $request->orderId],
+            token: 'snap-token-'.$request->orderId,
+            redirectUrl: 'https://midtrans.test/'.$request->orderId,
+            raw: ['token' => 'snap-token-'.$request->orderId],
         );
     }
 

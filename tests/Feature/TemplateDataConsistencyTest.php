@@ -387,6 +387,45 @@ class TemplateDataConsistencyTest extends TestCase
         $this->assertStringNotContainsString('.elementor-invisible{visibility:visible!important', $html);
     }
 
+    public function test_tema1_cover_focal_point_moves_the_native_slideshow_slide(): void
+    {
+        [$user, $invitation] = $this->makeInvitation('tema1');
+
+        $this->actingAs($user)
+            ->patch(route('invitations.update', $invitation), $this->fullPayload($invitation), ['Accept' => 'application/json'])
+            ->assertOk();
+
+        $settings = $invitation->fresh()->invitationSettings;
+        $custom = $settings->custom_settings;
+        $custom['photo_positions'] = ['backgrounds' => ['cover' => ['x' => 25.5, 'y' => 70]]];
+        $settings->update(['custom_settings' => $custom]);
+
+        $this->activate($invitation);
+        $html = (string) $this->getPublic($invitation)->getContent();
+
+        // Elementor renders slideshow slides in JS and ignores each item's
+        // background_position, so the stored focal point only shows up as a
+        // stylesheet override on the slide element itself.
+        $this->assertStringContainsString(
+            'body .elementor-element.elementor-element-3fe3ed95 '
+            .'.elementor-background-slideshow__slide__image{background-position:25.5% 70%!important}',
+            $html,
+        );
+
+        // Slots without a stored focal point keep the template's own centre.
+        $this->assertStringNotContainsString(
+            'elementor-element-30eed981 .elementor-background-slideshow__slide__image{background-position',
+            $html,
+        );
+
+        // The sample page never receives customer overrides.
+        $sample = (string) $this->get(route('templates.sample', Template::firstWhere('slug', 'tema1')))->getContent();
+        $this->assertStringNotContainsString(
+            'elementor-background-slideshow__slide__image{background-position',
+            $sample,
+        );
+    }
+
     public function test_thema39_event_slideshows_use_cover_and_footer_photos(): void
     {
         [$user, $invitation] = $this->makeInvitation('tema3');

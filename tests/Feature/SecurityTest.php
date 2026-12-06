@@ -147,6 +147,50 @@ class SecurityTest extends TestCase
             ->assertForbidden();
     }
 
+    public function test_admin_focal_editor_saves_same_origin_and_keeps_buttons_tappable(): void
+    {
+        $owner = $this->customer('focal-editor-owner@example.test');
+        $admin = $this->admin();
+        $invitation = $this->createInvitation($owner);
+
+        $html = (string) $this->actingAs($admin)
+            ->get(route('invitation.show', $invitation->slug))
+            ->assertOk()
+            ->getContent();
+
+        // APP_URL may point at the custom domain while the page is served from
+        // another host, so the write must stay same-origin or the browser
+        // blocks it (CSRF header plus cross-origin PATCH).
+        $this->assertStringContainsString(
+            'var endpoint="/invitations/'.$invitation->id.'/photo-positions";',
+            $html,
+        );
+
+        // An empty PHP array must not become a JS array: JSON.stringify()
+        // drops every string key from an array, so nothing would be saved.
+        $this->assertStringContainsString('var positions={};', $html);
+
+        // A tap on a button inside a focal section must not start a drag.
+        // Android cancels the click when touchstart is default-prevented.
+        $this->assertStringContainsString('closest(INTERACTIVE)', $html);
+
+        $this->actingAs($admin)
+            ->patchJson(route('invitations.photo-positions.update', $invitation), [
+                'photo_positions' => ['backgrounds' => ['cover' => ['x' => 25.5, 'y' => 70]]],
+            ])
+            ->assertOk();
+
+        // Stored positions are handed to the editor as a nested object.
+        $html = (string) $this->actingAs($admin)
+            ->get(route('invitation.show', $invitation->slug))
+            ->getContent();
+
+        $this->assertStringContainsString(
+            'var positions={"backgrounds":{"cover":{"x":25.5,"y":70}}};',
+            $html,
+        );
+    }
+
     public function test_google_callback_requires_verified_email_before_creating_a_session(): void
     {
         config()->set('services.google.client_id', 'google-client');

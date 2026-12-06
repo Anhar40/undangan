@@ -6,7 +6,9 @@ use App\Enums\InvitationStatus;
 use App\Http\Controllers\Controller;
 use App\Models\Invitation;
 use App\Models\Template;
+use App\Support\Seo;
 use Illuminate\Http\Response;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 
 class SitemapController extends Controller
@@ -14,31 +16,29 @@ class SitemapController extends Controller
     public function __invoke(): Response
     {
         $xml = Cache::remember('sitemap.xml', now()->addMinutes(60), function (): string {
-            $base = rtrim((string) config('app.url', url('/')), '/');
+            $base = Seo::origin();
             $urls = [];
+
+            // Template demo pages are intentionally noindex: they are previews
+            // for prospective customers, not search landing pages. Listing a
+            // noindex URL here only produces "Excluded by noindex" warnings.
+            $templates = Template::query()->where('status', 'active')->get(['slug', 'updated_at']);
+            $templatesUpdatedAt = $templates->max('updated_at');
 
             $urls[] = [
                 'loc' => $base.'/',
-                'lastmod' => now()->toAtomString(),
+                // A stable timestamp. Using now() made every crawl look like a
+                // fresh change, which search engines learn to ignore.
+                'lastmod' => $this->atom($templatesUpdatedAt),
                 'changefreq' => 'weekly',
                 'priority' => '1.0',
             ];
             $urls[] = [
                 'loc' => $base.'/templates',
-                'lastmod' => now()->toAtomString(),
+                'lastmod' => $this->atom($templatesUpdatedAt),
                 'changefreq' => 'weekly',
                 'priority' => '0.8',
             ];
-
-            Template::query()->where('status', 'active')->orderBy('id')->get(['slug', 'updated_at'])
-                ->each(function (Template $template) use ($base, &$urls): void {
-                    $urls[] = [
-                        'loc' => $base.'/templates/'.$template->slug.'/sample',
-                        'lastmod' => optional($template->updated_at)->toAtomString(),
-                        'changefreq' => 'monthly',
-                        'priority' => '0.5',
-                    ];
-                });
 
             Invitation::query()
                 ->where('status', InvitationStatus::Active->value)
@@ -50,7 +50,7 @@ class SitemapController extends Controller
                 ->each(function (Invitation $invitation) use ($base, &$urls): void {
                     $urls[] = [
                         'loc' => $base.'/u/'.$invitation->slug,
-                        'lastmod' => optional($invitation->updated_at)->toAtomString(),
+                        'lastmod' => $this->atom($invitation->updated_at),
                         'changefreq' => 'weekly',
                         'priority' => '0.7',
                     ];
@@ -72,5 +72,14 @@ class SitemapController extends Controller
         });
 
         return response($xml, 200, ['Content-Type' => 'application/xml; charset=UTF-8']);
+    }
+
+    private function atom(mixed $value): ?string
+    {
+        if ($value instanceof Carbon) {
+            return $value->toAtomString();
+        }
+
+        return $value !== null ? Carbon::parse((string) $value)->toAtomString() : null;
     }
 }

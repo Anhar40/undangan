@@ -5,10 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     @php
-        $seoSiteName = \App\Models\Setting::get('app_name', config('app.name', 'INVITE'));
+        $seoSiteName = \App\Support\Seo::siteName();
         $seoTitle = trim($__env->yieldContent('title')) ?: $seoSiteName;
-        $seoDescription = trim($__env->yieldContent('meta_description')) ?: 'Buat undangan digital pernikahan yang personal, elegan, dan mudah dibagikan kepada keluarga serta kerabat.';
-        $seoCanonical = trim($__env->yieldContent('canonical')) ?: url()->current();
+        $seoDescription = trim($__env->yieldContent('meta_description'))
+            ?: 'Buat undangan digital pernikahan yang personal, elegan, dan mudah dibagikan kepada keluarga serta kerabat.';
+        // Canonical and og:url always name the configured origin so preview
+        // deployments and the www variant never compete with the real domain.
+        $seoCanonical = trim($__env->yieldContent('canonical')) ?: \App\Support\Seo::canonicalUrl(url()->current());
         $seoImage = trim($__env->yieldContent('og_image')) ?: asset('assets/site/img/og-default.png');
         $seoRobots = trim($__env->yieldContent('meta_robots')) ?: 'index, follow, max-image-preview:large';
         $seoType = trim($__env->yieldContent('og_type')) ?: 'website';

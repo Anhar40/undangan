@@ -120,7 +120,9 @@
                     <a class="btn btn-secondary" href="https://wa.me/?text={{ rawurlencode($invitation->title . ' — ' . $invitation->publicUrl()) }}" target="_blank" rel="noopener">Bagikan via WhatsApp</a>
                 @endif
                 @if (! $isActive)
-                    @if ($transaction->snap_url)
+                    {{-- A cancelled order (for example after a template price
+                         change) must not offer a dead payment link. --}}
+                    @if ($transaction->snap_url && $isPending)
                         <a class="btn btn-secondary" href="{{ $transaction->snap_url }}" target="_blank" rel="noopener">Lanjutkan Pembayaran</a>
                     @endif
                     <form method="POST" action="{{ route('invitations.payment.check', $invitation) }}" data-swal-loading="Memeriksa status pembayaran...">

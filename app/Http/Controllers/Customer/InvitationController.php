@@ -70,14 +70,27 @@ class InvitationController extends Controller
         ]);
     }
 
-    public function templates(Request $request, Invitation $invitation): View
-    {
+    public function templates(
+        Request $request,
+        Invitation $invitation,
+        TemplateSwitchService $service,
+    ): View {
         $this->authorize('view', $invitation);
+
+        $templates = Template::active()->orderBy('category')->orderBy('name')->get();
 
         return view('invitations.templates', [
             'invitation' => $invitation,
-            'templates' => Template::active()->orderBy('category')->orderBy('name')->get(),
+            'templates' => $templates,
             'canSwitchTemplate' => $request->user()->can('switchTemplate', $invitation),
+            // An active invitation was bought at one price: it may still move
+            // to any template that costs the same or less.
+            'paidCeiling' => $service->paidCeiling($invitation),
+            'switchable' => $templates
+                ->mapWithKeys(fn (Template $template): array => [
+                    $template->id => $service->canSwitchTo($invitation, $template),
+                ])
+                ->all(),
         ]);
     }
 

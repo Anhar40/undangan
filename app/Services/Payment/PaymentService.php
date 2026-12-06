@@ -11,7 +11,6 @@ use App\Enums\PaymentStatus;
 use App\Exceptions\Payment\GatewayException;
 use App\Exceptions\Payment\PaymentException;
 use App\Exceptions\Payment\PaymentNotAllowedException;
-use App\Services\Concerns\RetriesDeadlocks;
 use App\Models\ActivityLog;
 use App\Models\Invitation;
 use App\Models\InvitationBride;
@@ -19,6 +18,7 @@ use App\Models\InvitationGroom;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Models\Voucher;
+use App\Services\Concerns\RetriesDeadlocks;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -40,7 +40,7 @@ class PaymentService
         $this->assertOwner($invitation, $user);
 
         $expiryMinutes = max(1, (int) config('services.midtrans.expiry_minutes', 30));
-        $lock = Cache::lock('payment:start:' . $invitation->id, 120);
+        $lock = Cache::lock('payment:start:'.$invitation->id, 120);
 
         if (! $lock->get()) {
             throw new PaymentNotAllowedException('Pembayaran sedang diproses. Silakan coba beberapa saat lagi.');
@@ -103,7 +103,7 @@ class PaymentService
                         (int) $voucher->id,
                         $attempt,
                     ]));
-                    $orderId = 'UD-' . $locked->id . '-FREE-' . strtoupper(substr($idempotencyKey, 0, 8)) . '-' . $attempt;
+                    $orderId = 'UD-'.$locked->id.'-FREE-'.strtoupper(substr($idempotencyKey, 0, 8)).'-'.$attempt;
 
                     $known = Transaction::where('idempotency_key', $idempotencyKey)->first();
                     if ($known instanceof Transaction) {
@@ -162,7 +162,7 @@ class PaymentService
                         'action' => 'invitation.activated_voucher',
                         'subject_type' => 'invitation',
                         'subject_id' => (int) $locked->id,
-                        'description' => 'Undangan ' . $locked->slug . ' diaktifkan dengan voucher gratis ' . $voucher->code . '.',
+                        'description' => 'Undangan '.$locked->slug.' diaktifkan dengan voucher gratis '.$voucher->code.'.',
                         'ip_address' => request()->ip(),
                     ]);
 
@@ -171,7 +171,7 @@ class PaymentService
 
                 $pending = $locked->transactions()
                     ->where('transaction_status', PaymentStatus::Pending->value)
-                    ->where(function ($query) use ($expiryMinutes) {
+                    ->where(function ($query) {
                         $query->whereNull('payment_expires_at')
                             ->orWhere('payment_expires_at', '>', now());
                     })
@@ -179,9 +179,14 @@ class PaymentService
                     ->latest()
                     ->first();
 
-                // Same method + same voucher + unexpired order is a true retry.
+                // Same method + same voucher + unexpired order at the same
+                // price is a true retry. A different amount means the package
+                // changed (the customer picked another template), so the old
+                // order must be replaced instead of charging the old price.
                 $sameVoucher = (int) ($pending?->voucher_id ?? 0) === (int) ($voucher?->id ?? 0);
-                if ($pending instanceof Transaction && $pending->payment_type === $paymentType && $sameVoucher) {
+                $sameAmount = $pending instanceof Transaction
+                    && $this->orderBillsPrice($pending, $originalAmount);
+                if ($pending instanceof Transaction && $pending->payment_type === $paymentType && $sameVoucher && $sameAmount) {
                     $this->markPendingPayment($locked, $user);
 
                     return ['existing' => $pending];
@@ -196,7 +201,7 @@ class PaymentService
                     (int) ($voucher?->id ?? 0),
                     $attempt,
                 ]));
-                $orderId = 'UD-' . $locked->id . '-' . strtoupper(substr($idempotencyKey, 0, 10)) . '-' . $attempt;
+                $orderId = 'UD-'.$locked->id.'-'.strtoupper(substr($idempotencyKey, 0, 10)).'-'.$attempt;
 
                 $known = Transaction::where('idempotency_key', $idempotencyKey)->first();
 
@@ -213,11 +218,17 @@ class PaymentService
                 $cancelledOrderId = null;
                 $oldTransactionId = null;
 
-                // A different method is an explicit replacement, not a retry.
-                // Close the old order and make it impossible to activate the
-                // invitation from a late callback for that order.
+                // A different method or a different package price is an
+                // explicit replacement, not a retry. Close the old order and
+                // make it impossible to activate the invitation from a late
+                // callback for that order.
                 if ($pending instanceof Transaction) {
-                    $this->markReplacedForMethodChange($pending, $orderId, $user);
+                    $this->markReplacedOrder(
+                        $pending,
+                        $orderId,
+                        $user,
+                        $sameAmount ? 'method' : 'amount',
+                    );
                     $cancelledOrderId = (string) $pending->order_id;
                     $oldTransactionId = (int) $pending->id;
                 }
@@ -226,7 +237,7 @@ class PaymentService
                     grossAmount: $grossAmount,
                     customerName: $user->name,
                     customerEmail: $user->email,
-                    itemName: 'Aktivasi ' . $locked->title,
+                    itemName: 'Aktivasi '.$locked->title,
                     finishUrl: route('invitations.payment.status', $locked),
                     notificationUrl: (string) config('services.midtrans.notification_url') ?: route('payment.notification'),
                     invitationId: (int) $locked->id,
@@ -247,7 +258,7 @@ class PaymentService
                     'action' => 'payment.started',
                     'subject_type' => 'invitation',
                     'subject_id' => $locked->id,
-                    'description' => 'Customer memulai aktivasi untuk undangan ' . $locked->slug,
+                    'description' => 'Customer memulai aktivasi untuk undangan '.$locked->slug,
                     'ip_address' => request()->ip(),
                 ]);
 
@@ -441,20 +452,27 @@ class PaymentService
         return now()->addMinutes($fallbackMinutes);
     }
 
-    private function markReplacedForMethodChange(
+    /**
+     * @param  'method'|'amount'  $reason  The customer chose another payment
+     *                                     method, or the package price changed.
+     */
+    private function markReplacedOrder(
         Transaction $previous,
         string $newOrderId,
         User $user,
+        string $reason = 'method',
     ): void {
         $previousResponse = is_array($previous->midtrans_response)
             ? $previous->midtrans_response
             : [];
 
+        $flag = $reason === 'amount' ? 'cancelled_for_amount_change' : 'cancelled_for_method_change';
+
         $previous->fill([
             'transaction_status' => PaymentStatus::Cancel,
             'replaced_by_order_id' => $newOrderId,
             'midtrans_response' => array_replace_recursive($previousResponse, [
-                'cancelled_for_method_change' => true,
+                $flag => true,
                 'replaced_by_order_id' => $newOrderId,
                 'replaced_at' => now()->toIso8601String(),
             ]),
@@ -462,19 +480,35 @@ class PaymentService
 
         ActivityLog::create([
             'user_id' => $user->id,
-            'action' => 'payment.method_changed',
+            'action' => $reason === 'amount' ? 'payment.amount_changed' : 'payment.method_changed',
             'subject_type' => 'invitation',
             'subject_id' => $previous->invitation_id,
-            'description' => 'Customer mengganti metode pembayaran; order ' . $previous->order_id . ' dibatalkan.',
+            'description' => $reason === 'amount'
+                ? 'Harga paket berubah; order '.$previous->order_id.' dibatalkan.'
+                : 'Customer mengganti metode pembayaran; order '.$previous->order_id.' dibatalkan.',
             'ip_address' => request()->ip(),
         ]);
+    }
+
+    /**
+     * The order still bills the price the invitation is sold at today.
+     * original_amount is the price before a voucher discount, so a voucher
+     * order is not mistaken for a stale one.
+     */
+    private function orderBillsPrice(Transaction $transaction, int $price): bool
+    {
+        $amount = $transaction->original_amount !== null
+            ? (string) $transaction->original_amount
+            : (string) $transaction->gross_amount;
+
+        return bccomp($amount, (string) $price, 2) === 0;
     }
 
     /**
      * If the new charge fails, do not leave the old order pointing at an order
      * that was never created. It stays cancelled and still cannot activate.
      *
-     * @param array<string, mixed> $reservation
+     * @param  array<string, mixed>  $reservation
      */
     private function clearReplacementPointer(array $reservation): void
     {
@@ -535,7 +569,7 @@ class PaymentService
                 'action' => 'payment.started',
                 'subject_type' => 'invitation',
                 'subject_id' => $invitation->id,
-                'description' => 'Customer memulai aktivasi untuk undangan ' . $invitation->slug,
+                'description' => 'Customer memulai aktivasi untuk undangan '.$invitation->slug,
                 'ip_address' => request()->ip(),
             ]);
         }

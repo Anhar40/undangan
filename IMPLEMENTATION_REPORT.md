@@ -63,9 +63,11 @@ Penyimpanan memakai `UpdateInvitationRequest` + `InvitationEditorService`: ungga
 
 ### 4.2 Pemilihan dan penggantian template
 
-`/invitations/{invitation}/templates` menampilkan template aktif dan tombol guna per template, termasuk untuk undangan yang sudah aktif. Penggantian memakai `TemplateSwitchService` yang menyalin snapshot baru dan mempertahankan slug, isi, ucapan, RSVP, status publikasi, serta harga yang sudah dibayar. `templateIsLocked()` kini hanya berarti snapshot dibekukan dari suntingan admin, bukan larangan customer mengganti template.
+`/invitations/{invitation}/templates` menampilkan template aktif, harga setiap template, dan tombol guna per template. Penggantian memakai `TemplateSwitchService` yang menyalin snapshot baru dan mempertahankan slug, isi, ucapan, RSVP, serta status publikasi. `templateIsLocked()` hanya berarti snapshot dibekukan dari suntingan admin, bukan larangan customer mengganti template.
 
-- Sebelum dan sesudah aktivasi, customer pemilik undangan dapat mengganti template berulang kali.
+- Sebelum aktivasi (`DRAFT`, `PREVIEW`, `PENDING_PAYMENT`), customer dapat mengganti template ke pilihan mana pun dan harga aktivasi mengikuti template terakhir. Order pending yang nominalnya berbeda dibatalkan otomatis.
+- Setelah aktivasi (`ACTIVE`), customer hanya dapat beralih ke template dengan harga **sama atau lebih murah** dari paket yang dibayar (`invitation.price`). Harga paket tidak diturunkan, sehingga customer masih bisa kembali ke template semula. Template yang lebih mahal ditandai "Perlu upgrade" dan harus melalui admin.
+- Order yang dibatalkan karena ganti template menyimpan flag `cancelled_for_template_change`; `PaymentVerificationService` menolak settlement terlambat untuk order tersebut.
 - Penggantian dicatat di `activity_logs` dengan nama dan versi template lama serta baru.
 - `switchTemplate` tetap ditolak (HTTP 403) untuk user lain, Super Admin yang bukan pemilik, serta status `EXPIRED`/`SUSPENDED`.
 - Halaman template dan editor aktif menjelaskan bahwa tautan publik, isi, ucapan, dan RSVP tidak berubah saat mengganti template.
