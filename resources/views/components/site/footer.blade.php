@@ -9,7 +9,7 @@
         <div class="footer-grid">
             <div>
                 <a class="brand" href="{{ route('home') }}">
-                    <img class="brand-icon" src="{{ asset('assets/site/img/brand-mark.svg') }}" alt="" width="34" height="34">
+                    <img class="brand-icon" src="{{ \App\Support\Asset::url('assets/site/img/brand-mark.svg') }}" alt="" width="34" height="34">
                     <span>{{ $appName }}<small>Undangan Pernikahan</small></span>
                 </a>
                 <p>{{ $tagline }}</p>

@@ -38,10 +38,10 @@
     <title>{{ $seoTitle }}</title>
     @stack('head_meta')
     <link rel="icon" href="{{ asset('favicon.ico') }}" sizes="48x48">
-    <link rel="icon" href="{{ asset('assets/site/img/favicon.svg') }}" type="image/svg+xml">
+    <link rel="icon" href="{{ \App\Support\Asset::url('assets/site/img/favicon.svg') }}" type="image/svg+xml">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="stylesheet" href="{{ asset('assets/site/css/site.css') }}">
+    <link rel="stylesheet" href="{{ \App\Support\Asset::url('assets/site/css/site.css') }}">
     @stack('styles')
 </head>
 <body @class(['page-dashboard' => request()->routeIs('dashboard')])>
@@ -73,8 +73,8 @@
     @include('components.site.floating-actions')
 
     <div class="toast" role="status" aria-live="polite" data-toast></div>
-    <script src="{{ asset('assets/site/js/site.js') }}" defer></script>
-    <script src="{{ asset('assets/site/js/chat.js') }}" defer></script>
+    <script src="{{ \App\Support\Asset::url('assets/site/js/site.js') }}" defer></script>
+    <script src="{{ \App\Support\Asset::url('assets/site/js/chat.js') }}" defer></script>
     @stack('scripts')
 </body>
 </html>

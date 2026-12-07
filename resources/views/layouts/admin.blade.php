@@ -7,9 +7,9 @@
     <meta name="theme-color" content="#B5935A">
     <meta name="robots" content="noindex, nofollow">
     <title>@yield('title', 'Admin — ' . config('app.name'))</title>
-    <link rel="icon" href="{{ asset('assets/site/img/favicon.svg') }}" type="image/svg+xml">
-    <link rel="stylesheet" href="{{ asset('assets/site/css/site.css') }}">
-    <link rel="stylesheet" href="{{ asset('assets/site/css/admin.css') }}">
+    <link rel="icon" href="{{ \App\Support\Asset::url('assets/site/img/favicon.svg') }}" type="image/svg+xml">
+    <link rel="stylesheet" href="{{ \App\Support\Asset::url('assets/site/css/site.css') }}">
+    <link rel="stylesheet" href="{{ \App\Support\Asset::url('assets/site/css/admin.css') }}">
     @stack('styles')
 </head>
 <body class="admin-body">
@@ -172,8 +172,8 @@
     </div>
 
     <div class="toast" role="status" aria-live="polite" data-toast></div>
-    <script src="{{ asset('assets/site/js/site.js') }}" defer></script>
-    <script src="{{ asset('assets/site/js/admin.js') }}" defer></script>
+    <script src="{{ \App\Support\Asset::url('assets/site/js/site.js') }}" defer></script>
+    <script src="{{ \App\Support\Asset::url('assets/site/js/admin.js') }}" defer></script>
     @stack('scripts')
 </body>
 </html>

@@ -8,11 +8,11 @@
     <meta name="theme-color" content="#B5935A">
     <meta name="robots" content="noindex, nofollow">
     <title>@yield('title', 'Workspace — ' . config('app.name'))</title>
-    <link rel="icon" href="{{ asset('assets/site/img/favicon.svg') }}" type="image/svg+xml">
+    <link rel="icon" href="{{ \App\Support\Asset::url('assets/site/img/favicon.svg') }}" type="image/svg+xml">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="stylesheet" href="{{ asset('assets/site/css/site.css') }}">
-    <link rel="stylesheet" href="{{ asset('assets/site/css/customer.css') }}">
+    <link rel="stylesheet" href="{{ \App\Support\Asset::url('assets/site/css/site.css') }}">
+    <link rel="stylesheet" href="{{ \App\Support\Asset::url('assets/site/css/customer.css') }}">
     @stack('styles')
 </head>
 <body class="customer-body">
@@ -59,7 +59,7 @@
         <aside class="customer-sidebar" id="customer-sidebar" aria-label="Navigasi workspace">
             <div class="customer-sidebar-head">
                 <a class="customer-brand" href="{{ route('dashboard') }}">
-                    <img src="{{ asset('assets/site/img/brand-mark.svg') }}" alt="" width="34" height="34">
+                    <img src="{{ \App\Support\Asset::url('assets/site/img/brand-mark.svg') }}" alt="" width="34" height="34">
                     <span>
                         {{ $customerAppName }}
                         <small>Workspace Customer</small>
@@ -179,9 +179,9 @@
 
     <div class="toast" role="status" aria-live="polite" data-toast></div>
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11" defer></script>
-    <script src="{{ asset('assets/site/js/site.js') }}" defer></script>
-    <script src="{{ asset('assets/site/js/customer.js') }}" defer></script>
-    <script src="{{ asset('assets/site/js/chat.js') }}" defer></script>
+    <script src="{{ \App\Support\Asset::url('assets/site/js/site.js') }}" defer></script>
+    <script src="{{ \App\Support\Asset::url('assets/site/js/customer.js') }}" defer></script>
+    <script src="{{ \App\Support\Asset::url('assets/site/js/chat.js') }}" defer></script>
     @stack('scripts')
 </body>
 </html>

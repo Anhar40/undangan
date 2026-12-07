@@ -2,9 +2,9 @@
     root * /app/public
     encode zstd gzip
 
-    # Template assets and the site images never change within a deployment.
-    # Without this Caddy answers "max-age=0, must-revalidate" and every visit
-    # revalidates hundreds of KB of PNG/WebP decoration.
+    # Assets never change within a deployment, so a long cache is safe.
+    # CSS/JS URLs carry a content hash (App\Support\Asset) so a new deploy
+    # is picked up immediately instead of serving a week-old stylesheet.
     @assets path /assets/*
     header @assets Cache-Control "public, max-age=604800"
 

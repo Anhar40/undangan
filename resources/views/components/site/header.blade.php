@@ -4,7 +4,7 @@
 <header class="site-header">
     <div class="site-nav">
         <a class="brand" href="{{ route('home') }}" aria-label="{{ $appName }} — Beranda">
-            <img class="brand-icon" src="{{ asset('assets/site/img/brand-mark.svg') }}" alt="" width="34" height="34">
+            <img class="brand-icon" src="{{ \App\Support\Asset::url('assets/site/img/brand-mark.svg') }}" alt="" width="34" height="34">
             <span>{{ $appName }}<small>Undangan Pernikahan</small></span>
         </a>
 

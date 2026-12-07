@@ -250,6 +250,21 @@ so template markup stays untouched.
 - Endpoint: `POST /chat/message`, rate limited to 10 requests/minute per IP with
   a honeypot field.
 
+## Static Assets & Cache Busting
+
+`/assets/*` is served with `Cache-Control: public, max-age=604800`. That keeps
+repeat visits fast, but an unversioned URL would keep an old stylesheet for a
+week after a deploy (HTML is never cached, so new markup would render with stale
+CSS).
+
+- Use `App\Support\Asset::url('assets/site/css/site.css')` in Blade instead of
+  `asset(...)` for the site's own CSS, JS and brand images. It appends
+  `?v=<first 8 chars of sha1_file>`, so a changed file gets a new URL and
+  unchanged files stay cached.
+- `og:image` and other crawler-facing URLs stay unversioned on purpose.
+- The hash is computed once per request (`Asset::flush()` exists as a test seam).
+- Template assets under `assets/templates/**` are static and never versioned.
+
 ## Cloudinary Notes
 
 - Uploads are handled through `App\Services\Storage\MediaStorageService`.
