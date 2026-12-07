@@ -175,10 +175,13 @@
         @endforeach
     </nav>
 
+    @include('components.site.floating-actions')
+
     <div class="toast" role="status" aria-live="polite" data-toast></div>
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11" defer></script>
     <script src="{{ asset('assets/site/js/site.js') }}" defer></script>
     <script src="{{ asset('assets/site/js/customer.js') }}" defer></script>
+    <script src="{{ asset('assets/site/js/chat.js') }}" defer></script>
     @stack('scripts')
 </body>
 </html>

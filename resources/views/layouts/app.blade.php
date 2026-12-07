@@ -70,8 +70,11 @@
 
     @include('components.site.footer')
 
+    @include('components.site.floating-actions')
+
     <div class="toast" role="status" aria-live="polite" data-toast></div>
     <script src="{{ asset('assets/site/js/site.js') }}" defer></script>
+    <script src="{{ asset('assets/site/js/chat.js') }}" defer></script>
     @stack('scripts')
 </body>
 </html>

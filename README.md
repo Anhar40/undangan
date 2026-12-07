@@ -223,6 +223,33 @@ Set these in Vercel Project Settings (values only, no secrets in repo):
 - **Caches.** `event`, `route`, and `view` caches are built into the image; config is intentionally not cached so runtime environment variables are honored.
 - **Legacy `vercel-php` runtime removed.** Do not re-add the `vercel-php` function to `vercel.json`; it fails on invocation with `ERR_MODULE_NOT_FOUND: launcher.launcher`.
 
+## Live Chat
+
+The floating WhatsApp + AI chat widget lives in
+`resources/views/components/site/floating-actions.blade.php` and is included by
+the public and customer layouts. It is **not** injected into invitation pages,
+so template markup stays untouched.
+
+- **Admin panel → Live Chat** (`/admin/chat`) sets the widget on/off, the
+  WhatsApp number, welcome/fallback messages, per-visitor message and token
+  budgets, and the instant-answer FAQ list.
+- **Admin panel → Provider AI** (`/admin/chat/providers`) stores one or more
+  providers. Only the `openai_compatible` wire format is implemented, which
+  covers [OI], OpenRouter, Groq, DeepSeek, Together and any gateway that speaks
+  the same API: set `base_url` + `model`.
+- API keys are stored with the `encrypted` cast (they need a stable `APP_KEY`)
+  and are never rendered in HTML or sent to the browser.
+- Providers are tried in `priority` order; a failing provider falls through to
+  the next one. "Tes" runs a one-token connection check.
+- The model only receives a compact, cached brief built from the database
+  (`ChatContextBuilder`): site identity, template names/prices/features, the
+  preview and payment flow, and the admin FAQ. It never sees customer data.
+- Guard rails: a locked system prompt, an output check that rejects any rupiah
+  amount missing from the context, 6-message history, `max_tokens` 400, an FAQ
+  cache that answers without a provider call, and per-visitor budgets.
+- Endpoint: `POST /chat/message`, rate limited to 10 requests/minute per IP with
+  a honeypot field.
+
 ## Cloudinary Notes
 
 - Uploads are handled through `App\Services\Storage\MediaStorageService`.

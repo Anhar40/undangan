@@ -1,5 +1,7 @@
 <?php
 
+use App\Http\Controllers\Admin\AiProviderController as AdminAiProviderController;
+use App\Http\Controllers\Admin\ChatController as AdminChatController;
 use App\Http\Controllers\Admin\CustomerController as AdminCustomerController;
 use App\Http\Controllers\Admin\DashboardController as AdminDashboardController;
 use App\Http\Controllers\Admin\InvitationController as AdminInvitationController;
@@ -17,6 +19,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\Payment\WebhookController;
 use App\Http\Controllers\Public\GuestResponseController;
 use App\Http\Controllers\Public\InvitationController as PublicInvitationController;
+use App\Http\Controllers\Site\ChatController as SiteChatController;
 use App\Http\Controllers\Site\HomeController;
 use App\Http\Controllers\Site\RobotsController;
 use App\Http\Controllers\Site\ShareController;
@@ -50,6 +53,12 @@ Route::get('/templates', [CustomerTemplateController::class, 'index'])->name('te
 Route::post('/payment/notification', WebhookController::class)
     ->middleware('throttle:60,1')
     ->name('payment.notification');
+
+// Public live chat. The rate limit is per IP and the session budget is enforced
+// in the service, so a bot cannot burn provider credits in a loop.
+Route::post('/chat/message', [SiteChatController::class, 'message'])
+    ->middleware('throttle:10,1')
+    ->name('chat.message');
 
 // Dedicated share helper. It never redirects; it only builds and copies a
 // personalized message for a public invitation URL.
@@ -125,5 +134,21 @@ Route::middleware(['auth', 'active', 'preview.expiry'])->group(function () {
         Route::get('transactions/{transaction}', [AdminTransactionController::class, 'show'])->name('transactions.show');
         Route::post('transactions/{transaction}/check', [AdminTransactionController::class, 'check'])
             ->name('transactions.check');
+
+        Route::prefix('chat')->name('chat.')->group(function (): void {
+            Route::get('/', [AdminChatController::class, 'settings'])->name('settings');
+            Route::put('/', [AdminChatController::class, 'updateSettings'])->name('settings.update');
+            Route::post('faqs', [AdminChatController::class, 'storeFaq'])->name('faqs.store');
+            Route::delete('faqs/{faq}', [AdminChatController::class, 'destroyFaq'])->name('faqs.destroy');
+
+            Route::get('providers', [AdminAiProviderController::class, 'index'])->name('providers.index');
+            Route::get('providers/create', [AdminAiProviderController::class, 'create'])->name('providers.create');
+            Route::post('providers', [AdminAiProviderController::class, 'store'])->name('providers.store');
+            Route::get('providers/{provider}/edit', [AdminAiProviderController::class, 'edit'])->name('providers.edit');
+            Route::put('providers/{provider}', [AdminAiProviderController::class, 'update'])->name('providers.update');
+            Route::delete('providers/{provider}', [AdminAiProviderController::class, 'destroy'])->name('providers.destroy');
+            Route::post('providers/{provider}/toggle', [AdminAiProviderController::class, 'toggle'])->name('providers.toggle');
+            Route::post('providers/{provider}/test', [AdminAiProviderController::class, 'test'])->name('providers.test');
+        });
     });
 });

@@ -67,6 +67,13 @@
                 'label' => 'Transaksi',
                 'icon' => '<path d="M4 4h16v16l-2.5-1.6L15 20l-2.5-1.6L10 20l-2.5-1.6L5 20V4Z"/><path d="M8 8h8M8 12h8M8 16h4"/>',
             ],
+            [
+                'key' => 'chat',
+                'route' => 'admin.chat.settings',
+                'pattern' => 'admin.chat.*',
+                'label' => 'Live Chat',
+                'icon' => '<path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.6 8.6 0 0 1-3.8-.9L3 21l1.9-5.2A8.4 8.4 0 0 1 12 3.1a8.4 8.4 0 0 1 9 8.4Z"/>',
+            ],
         ];
     @endphp
 
