@@ -16,7 +16,7 @@
     <a class="skip-link" href="#admin-main">Lewati ke konten utama</a>
 
     @php
-        $adminAppName = \App\Models\Setting::get('app_name', config('app.name'));
+        $adminAppName = \App\Support\Seo::siteName();
         $adminNav = [
             [
                 'key' => 'dashboard',

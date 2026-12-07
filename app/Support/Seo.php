@@ -27,19 +27,37 @@ class Seo
      * The brand name used in titles and structured data.
      *
      * APP_NAME wins over the database setting: a title such as "Undangan
-     * Digital Pernikahan — Undangan Digital" duplicates the keyword instead of
-     * naming the brand, and the deployment env is the one value that is always
-     * set for a given domain.
+     * The brand shown in the navbar, footer, page titles and structured data.
+     *
+     * The settings table is the authority because a Super Admin edits it, but a
+     * stale generic default must never win over the deployed brand: when the
+     * stored value is one of the old placeholders the configured APP_NAME is
+     * used instead. That keeps one visible name everywhere.
      */
     public static function siteName(): string
     {
         $configured = trim((string) config('app.name', ''));
+        $stored = trim((string) Setting::get('app_name', ''));
+
+        if ($stored !== '' && ! self::isPlaceholderBrand($stored)) {
+            return $stored;
+        }
 
         if ($configured !== '' && $configured !== 'Laravel') {
             return $configured;
         }
 
-        return (string) Setting::get('app_name', $configured !== '' ? $configured : 'INVITE');
+        return $stored !== '' ? $stored : 'INVITE';
+    }
+
+    /** Generic defaults that shipped with the skeleton, never a real brand. */
+    public static function isPlaceholderBrand(string $name): bool
+    {
+        return in_array(mb_strtolower(trim($name)), [
+            'undangan digital',
+            'invite',
+            'laravel',
+        ], true);
     }
 
     /**

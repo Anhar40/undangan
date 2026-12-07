@@ -19,7 +19,7 @@
     <a class="skip-link" href="#customer-main">Lewati ke konten utama</a>
 
     @php
-        $customerAppName = \App\Models\Setting::get('app_name', config('app.name'));
+        $customerAppName = \App\Support\Seo::siteName();
         $customerNav = [
             [
                 'route' => 'dashboard',

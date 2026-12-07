@@ -265,6 +265,20 @@ CSS).
 - The hash is computed once per request (`Asset::flush()` exists as a test seam).
 - Template assets under `assets/templates/**` are static and never versioned.
 
+### Social share image
+
+`public/assets/site/img/og-default.png` is generated, not hand-drawn. Regenerate
+it after a rebrand with:
+
+```bash
+php tools/generate-og-image.php
+```
+
+The script draws a 1200x630 card from the site palette (warm paper, gold
+hairlines, serif headline) and needs the GD extension with FreeType plus the
+Georgia/Segoe UI system fonts. `tests/Unit/OgImageTest.php` guards the size and
+the 1200x630 contract.
+
 ## Cloudinary Notes
 
 - Uploads are handled through `App\Services\Storage\MediaStorageService`.

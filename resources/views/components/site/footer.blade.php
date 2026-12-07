@@ -1,5 +1,5 @@
 @php
-    $appName = \App\Models\Setting::get('app_name', config('app.name'));
+    $appName = \App\Support\Seo::siteName();
     $tagline = \App\Models\Setting::get('site_tagline', 'Undangan digital yang hangat, personal, dan mudah dibagikan.');
     $contactNumber = \App\Support\ChatSettings::whatsappNumber();
     $contactUrl = \App\Support\ChatSettings::whatsappUrl();

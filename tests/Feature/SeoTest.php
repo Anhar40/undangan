@@ -7,8 +7,10 @@ use App\Enums\PaymentStatus;
 use App\Enums\Role;
 use App\Enums\UserStatus;
 use App\Models\Invitation;
+use App\Models\Setting;
 use App\Models\Template;
 use App\Models\User;
+use App\Support\Seo;
 use Database\Seeders\TemplateSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
@@ -96,6 +98,7 @@ class SeoTest extends TestCase
     public function test_home_page_uses_one_brand_and_answers_faq_structured_data(): void
     {
         config()->set('app.name', 'Undang aja');
+        Setting::set('app_name', 'Undang aja');
 
         $html = (string) $this->get('/')->assertOk()->getContent();
 
@@ -170,6 +173,35 @@ class SeoTest extends TestCase
         $this->assertStringContainsString('Disallow: /dashboard', $body);
         // Invitations are indexable, so they must not be disallowed.
         $this->assertStringNotContainsString('Disallow: /u/', $body);
+    }
+
+    public function test_the_navbar_shows_the_configured_brand_not_the_generic_default(): void
+    {
+        config()->set('app.name', 'Undang aja');
+        Setting::set('app_name', 'Undangan Digital');
+
+        // A stale placeholder in the settings table must never win over the
+        // deployed brand, otherwise the navbar and the page title disagree.
+        $html = (string) $this->get('/')->assertOk()->getContent();
+
+        $this->assertMatchesRegularExpression(
+            '~<a class="brand"[^>]*>\s*<img[^>]*>\s*<span>Undang aja~s',
+            $html,
+            'The navbar brand must match the configured brand.',
+        );
+        $this->assertSame('Undang aja', Seo::siteName());
+    }
+
+    public function test_an_admin_chosen_brand_is_kept(): void
+    {
+        config()->set('app.name', 'Undang aja');
+        Setting::set('app_name', 'Undang Aja Digital');
+
+        $this->assertSame('Undang Aja Digital', Seo::siteName());
+
+        $html = (string) $this->get('/')->assertOk()->getContent();
+
+        $this->assertMatchesRegularExpression('~<span>Undang Aja Digital~', $html);
     }
 
     private function customer(): User

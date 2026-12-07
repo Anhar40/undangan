@@ -1,5 +1,5 @@
 @php
-    $appName = \App\Models\Setting::get('app_name', config('app.name'));
+    $appName = \App\Support\Seo::siteName();
 @endphp
 <header class="site-header">
     <div class="site-nav">
